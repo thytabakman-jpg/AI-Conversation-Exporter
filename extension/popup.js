@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const controls = [$("#download"), $("#copy"), $("#console")];
+const controls = [$("#download"), $("#downloadOptions"), $("#copy"), $("#console")];
 let activeTabId;
 let expectedConversation;
 let ready = false;
@@ -30,13 +30,14 @@ function setBusy(value) {
   $("#format").disabled = busy;
   $("#loadAll").disabled = busy;
   $("#timestamps").disabled = busy;
+  $("#recoverVisuals").disabled = busy;
   $("#progress").hidden = !busy;
   $("#cancel").hidden = !busy;
 }
 
 function setStatus(message, error = false) {
   $("#status").textContent = message;
-  $("#status").style.color = error ? "#c33" : "";
+  $("#status").style.color = error ? "var(--error)" : "";
 }
 
 chrome.runtime.onMessage.addListener((message, sender) => {
@@ -46,13 +47,16 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   setStatus(`${message.phase}: ${message.completed}/${message.total} turns captured`);
 });
 
-async function run(action) {
+async function run(action, useDefaults = false) {
   if (!ready || busy) return;
+  const settings = useDefaults ? { format: "markdown", loadAll: true, includeTimestamps: false, recoverVisuals: false } : {
+    format: $("#format").value, loadAll: $("#loadAll").checked, includeTimestamps: $("#timestamps").checked, recoverVisuals: Boolean($("#recoverVisuals").checked)
+  };
   if (action === "download" && !persistent) {
     setBusy(true);
     try {
       if (!activeTabId) await getActiveTab();
-      const query = new URLSearchParams({ tabId: String(activeTabId), conversation: expectedConversation, format: $("#format").value, loadAll: String($("#loadAll").checked), timestamps: String($("#timestamps").checked), action });
+      const query = new URLSearchParams({ tabId: String(activeTabId), conversation: expectedConversation, format: settings.format, loadAll: String(settings.loadAll), timestamps: String(settings.includeTimestamps), recoverVisuals: String(settings.recoverVisuals), action });
       await chrome.windows.create({ url: chrome.runtime.getURL("popup.html?" + query), type: "popup", width: 440, height: 490 });
       window.close();
     } catch (error) { setStatus(error.message, true); setBusy(false); }
@@ -66,9 +70,7 @@ async function run(action) {
       type: "chat-export-run",
       action,
       expectedConversation,
-      format: $("#format").value,
-      loadAll: $("#loadAll").checked,
-      includeTimestamps: $("#timestamps").checked
+      ...settings
     });
     if (!response?.ok) throw new Error(response?.error || "Export failed.");
 
@@ -98,7 +100,8 @@ async function run(action) {
   }
 }
 
-$("#download").addEventListener("click", () => run("download"));
+$("#download").addEventListener("click", () => run("download", true));
+$("#downloadOptions").addEventListener("click", () => run("download"));
 $("#copy").addEventListener("click", () => run("copy"));
 $("#console").addEventListener("click", () => run("console"));
 $("#cancel").addEventListener("click", async () => {
@@ -127,6 +130,7 @@ $("#cancel").addEventListener("click", async () => {
       $("#format").value = parameters.get("format");
       $("#loadAll").checked = parameters.get("loadAll") === "true";
       $("#timestamps").checked = parameters.get("timestamps") === "true";
+      $("#recoverVisuals").checked = parameters.get("recoverVisuals") === "true";
       await run("download");
     }
   } catch (error) {

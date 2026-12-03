@@ -42,6 +42,7 @@
     if (result.missing) warnings.add(`${result.missing} known turn(s) could not be exported.`);
     if (result.source === "dom") warnings.add("DOM export: only discovered turns can be counted; server completeness is unverified.");
     if (result.messages.some(message => message.attachments?.length)) warnings.add("Attachment contents are not embedded; labels only.");
+    for (const message of result.messages) for (const warning of message.recoveryWarnings || []) warnings.add(warning);
     return [...warnings];
   }
   function checkCancelled() {
@@ -71,6 +72,143 @@
       .replace(/[ \t]+\n/g, "\n")
       .replace(/\n{3,}/g, "\n\n")
       .trim();
+  }
+
+
+  // Supplemental recovery is intentionally limited to explicit links and visible
+  // message content. Never serialize an entire page, frame, script or account object.
+  function safeSupplementalLink(value) {
+    if (typeof value !== "string") return null;
+    const url = value.trim();
+    if (/^sandbox:\/mnt\/data\/[^\s<>"']+$/i.test(url)) return url;
+    if (!/^https?:\/\/[^/\s?#@]+(?:[/?#]|$)/i.test(url) || /[\s<>"\\]/.test(url)) return null;
+    if (/^https?:\/\/[^/]*@/i.test(url) ||
+        /[?&#](?:[^=&#]*(?:token|signature|credential|session|secret|api[_-]?key|password)|sig|se|sp|sv|x-amz-[^=&#]+|x-goog-[^=&#]+)=/i.test(url)) return null;
+    return url;
+  }
+
+  function fencedSource(language, value) {
+    const longest = Math.max(2, ...Array.from(value.matchAll(/`+/g), m => m[0].length));
+    const fence = "`".repeat(longest + 1);
+    return fence + language + "\n" + value + (value.endsWith("\n") ? "" : "\n") + fence;
+  }
+
+  // Reconstruct inert SVG geometry using an allowlist. No events, scripts, CSS,
+  // foreign objects, external resources or image data are copied from the page.
+  function safeSvgSource(svg) {
+    const tags = new Set(["svg","g","path","circle","ellipse","rect","line","polyline","polygon","text","tspan","title","desc","defs","linearGradient","radialGradient","stop","clipPath","mask","pattern","marker","symbol","use"]);
+    const attrs = new Set(("id viewBox width height x y x1 y1 x2 y2 cx cy r rx ry d points transform fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin opacity font-size font-family font-weight text-anchor dominant-baseline dx dy rotate offset stop-color stop-opacity gradientUnits gradientTransform fx fy fr spreadMethod clip-path clip-rule clipPathUnits mask maskUnits maskContentUnits patternUnits patternContentUnits patternTransform markerWidth markerHeight markerUnits refX refY orient marker-start marker-mid marker-end preserveAspectRatio href").split(" "));
+    const esc = v => String(v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    let size = 0, count = 0, limited = false;
+    function visit(node, depth = 0) {
+      if (++count > 12000 || depth > 80) { limited = true; return ""; }
+      if (node.nodeType === 3) {
+        const value = esc(node.nodeValue || "");
+        size += value.length;
+        if (size > 500000) { limited = true; return ""; }
+        return value;
+      }
+      const tag = node.localName;
+      if (node.nodeType !== 1 || !tags.has(tag)) return "";
+      const values = [];
+      for (const a of Array.from(node.attributes || [])) {
+        const name = a.name, value = a.value;
+        if (!attrs.has(name) || value.length > 100000) continue;
+        if (name === "href" && !/^#[\w:.-]+$/.test(value)) continue;
+        if (/(?:javascript:|data:|https?:|\/\/)/i.test(value)) continue;
+        if (/url\s*\(/i.test(value) && !/^url\(\s*#[\w:.-]+\s*\)$/.test(value)) continue;
+        values.push(" " + name + '="' + esc(value) + '"');
+      }
+      if (tag === "svg") values.push(' xmlns="http://www.w3.org/2000/svg"');
+      const start = "<" + tag + values.join("") + ">", end = "</" + tag + ">";
+      size += start.length + end.length;
+      if (size > 500000) { limited = true; return ""; }
+      return start + Array.from(node.childNodes || [], child => visit(child, depth + 1)).join("") + end;
+    }
+    const source = visit(svg);
+    return limited ? null : source || null;
+  }
+
+  function visibleExtras(root) {
+    const links = [], svgs = [], warnings = [];
+    const select = selector => Array.from(root?.querySelectorAll?.(selector) || []);
+    const excluded = node => node.closest?.("button, [hidden], [aria-hidden='true'], .sr-only");
+    for (const anchor of select("a[href]")) {
+      if (excluded(anchor)) continue;
+      const raw = anchor.getAttribute?.("href");
+      const url = safeSupplementalLink(raw) || (raw?.startsWith("/") && !raw.startsWith("//") ? safeSupplementalLink(anchor.href) : null);
+      if (url) links.push({ url, label: (anchor.innerText || anchor.textContent || url).trim() || url });
+    }
+    for (const svg of select("svg")) {
+      if (excluded(svg) || svg.parentElement?.closest?.("svg")) continue;
+      const view = (svg.getAttribute?.("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+      const w = view.length === 4 ? view[2] : Number(svg.getAttribute?.("width"));
+      const h = view.length === 4 ? view[3] : Number(svg.getAttribute?.("height"));
+      const bounds = svg.getBoundingClientRect?.();
+      if (!(w >= 48 && h >= 48) && !(bounds?.width >= 48 && bounds?.height >= 48)) continue;
+      const source = safeSvgSource(svg);
+      if (source) svgs.push(source);
+      else warnings.push("A rendered SVG exceeded the safe recovery limit.");
+    }
+    if (svgs.length) warnings.push("Recovered SVG is static, sanitized geometry; styling or interactive behaviour may be absent.");
+    if (select("canvas, iframe, object, embed").some(node => !excluded(node))) warnings.push("A rendered interactive or canvas visual was detected; its executable source/state is not accessible through this export.");
+    return { links, svgs, warnings };
+  }
+
+  function referenceExtras(metadata) {
+    const links = [], warnings = [];
+    // Only explicitly named citation/reference fields of selected visible messages.
+    const add = item => {
+      const url = safeSupplementalLink(item?.url);
+      if (url) links.push({url, label: typeof item.title === "string" ? item.title : url});
+    };
+    for (const ref of Array.isArray(metadata?.content_references) ? metadata.content_references : []) {
+      add(ref);
+      for (const item of Array.isArray(ref?.items) ? ref.items : []) add(item);
+    }
+    for (const ref of Array.isArray(metadata?.citations) ? metadata.citations : []) {
+      add(ref);
+      add(ref?.metadata);
+    }
+    return { links, svgs: [], warnings };
+  }
+
+  function appendExtras(message, extras) {
+    if (!extras) return;
+    const links = new Map((message.recoveredLinks || []).map(l => [l.url,l]));
+    for (const link of extras.links || []) {
+      if (!links.has(link.url) && !message.markdown.includes(link.url)) links.set(link.url,link);
+    }
+    const svgs = new Set(message.recoveredSvg || []);
+    for (const svg of extras.svgs || []) if (!message.markdown.includes(svg)) svgs.add(svg);
+    if (links.size) message.recoveredLinks = [...links.values()];
+    if (svgs.size) message.recoveredSvg = [...svgs];
+    if (extras.warnings?.length) message.recoveryWarnings = [...new Set([...(message.recoveryWarnings || []),...extras.warnings])];
+  }
+
+  function messageWithExtras(message, field) {
+    const body = message[field] || message.markdown || "";
+    const pieces = [body];
+    if (message.recoveredLinks?.length) {
+      const labels = message.recoveredLinks.map(l => "- [" + l.label.replace(/[\[\]\r\n]/g," ").trim() + "](<" + l.url + ">)");
+      pieces.push("Recovered links:\n" + labels.join("\n"));
+    }
+    for (const svg of message.recoveredSvg || []) pieces.push("Recovered static SVG:\n\n" + fencedSource("svg",svg));
+    return pieces.join("\n\n");
+  }
+
+  function mergeRecoveredVisuals(result, scanned) {
+    const byId = new Map(result.messages.filter(m => m.messageId).map(m => [m.messageId,m]));
+    let unmatched = 0;
+    for (const message of scanned.messages) {
+      if (!message.recoveredLinks?.length && !message.recoveredSvg?.length && !message.recoveryWarnings?.length) continue;
+      const target = byId.get(message.messageId);
+      if (!target || target.role !== message.role) { unmatched++; continue; }
+      appendExtras(target,{links:message.recoveredLinks,svgs:message.recoveredSvg,warnings:message.recoveryWarnings});
+    }
+    result.warnings = [...new Set([...(result.warnings || []), ...(scanned.warnings || []),
+      ...(scanned.missing ? ["The optional visual scan could not mount every discovered turn."] : []),
+      ...(unmatched ? ["Some recovered visuals could not be matched to the verified message IDs and were not merged."] : [])])];
   }
 
   function inlineMarkdown(node) {
@@ -275,14 +413,14 @@
     if (format === "text") {
       return (warningText ? `${warningText}\n\n` : "") + result.messages.map((message) => {
         const timestamp = message.createdAtLocal ? ` [${message.createdAtLocal}]` : "";
-        return `${message.role === "user" ? "USER" : "ASSISTANT"}${timestamp}:\n${message.text || message.markdown}`;
+        return `${message.role === "user" ? "USER" : "ASSISTANT"}${timestamp}:\n${messageWithExtras(message, "text")}`;
       }).join("\n\n---\n\n");
     }
     const header = `# ${title}\n\nExported: ${exportedAt}\n\nSource: ${conversationKey()}`;
     const warning = warnings.map((item) => `\n\n> Warning: ${item}`).join("");
     const body = result.messages.map((message) => {
       const timestamp = message.createdAtLocal ? `\n\n*${message.createdAtLocal}*` : "";
-      return `## ${message.role === "user" ? "You" : adapter.assistantLabel}${timestamp}\n\n${message.markdown}`;
+      return `## ${message.role === "user" ? "You" : adapter.assistantLabel}${timestamp}\n\n${messageWithExtras(message, "markdown")}`;
     }).join("\n\n---\n\n");
     const transcript = `${header}${warning}\n\n${body}\n`;
     return format === "transfer" ? transferInstructions(result) + transcript : transcript;
@@ -325,7 +463,8 @@
           const title = adapter.title();
           const result = await adapter.collect({
             loadAll: request.loadAll,
-            includeTimestamps: request.includeTimestamps
+            includeTimestamps: request.includeTimestamps,
+            recoverVisuals: Boolean(request.recoverVisuals)
           });
           checkCancelled();
           if (!result.messages.length) throw new Error("No exportable messages were captured. Try the full export or reload the conversation.");
@@ -366,6 +505,12 @@
   globalThis.ChatExport = {
     sleep,
     normalize,
+    visibleExtras,
+    referenceExtras,
+    appendExtras,
+    mergeRecoveredVisuals,
+    safeSvgSource,
+    safeSupplementalLink,
     inlineMarkdown,
     blocksToMarkdown,
     toIsoTimestamp,

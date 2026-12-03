@@ -239,3 +239,7 @@ GO: reject unsupported export options; preserve conversation identity across pop
 ## 1.8.0 package boundary and performance maintenance
 
 GO: move the seven browser runtime files into `extension/`, preserving all remaining files and updating the regression runner and installation instructions; reuse successful metadata per export, avoid redundant successful timestamp retrieval, capture only mounted ChatGPT messages during intermediate scrolls, and defer Claude organization enumeration until necessary. NO-GO: lowering hydration wait limits or silently exporting fewer turns. The existing timeout and completeness protections remain. Test evidence: 44 existing and four additional synthetic tests. Native Take-5 and live-platform latency remain unqualified. Original attribution and upstream licensing limitation remain unchanged.
+
+## 1.9.0 interface and recovery maintenance
+
+GO: approved ornate monochrome circular download emblem, standard Markdown default, no default timestamps, collapsed advanced controls; supplement explicit citation URLs and rendered static SVG from selected messages, optionally scan older mounted turns with exact ID/role matching. Preserve original transfer format, clipboard, console, cancellation, permissions and seven-file runtime boundary. NO-GO: serializing live scripts, frames, page source or arbitrary hidden metadata to claim interactive fidelity. Recoverable visual source remains evidence; full live interactive execution is not certified. Native Take-5 and live-platform testing remain outstanding.

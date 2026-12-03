@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const { sleep, blocksToMarkdown, sendProgress, checkCancelled, fetchLocal, walkBranch, buildResult, register } = globalThis.ChatExport;
+  const { sleep, blocksToMarkdown, sendProgress, checkCancelled, fetchLocal, walkBranch, buildResult, visibleExtras, appendExtras, mergeRecoveredVisuals, register } = globalThis.ChatExport;
 
   const ROW_SELECTOR = '[data-testid="transcript-row"][data-index]';
   const USER_SELECTOR = '[data-testid="user-message"]';
@@ -143,6 +143,13 @@
     if (!messages.length) throw new Error("Claude conversation data did not contain exportable messages.");
     const displayed = totalRows();
     if (displayed > expected) warnings.add("The page advertises more rows than the selected metadata path.");
+    const byId = new Map(messages.map(m => [m.messageId,m]));
+    for (const row of renderedRows()) {
+      const id = row.querySelector("[data-turn-key]")?.getAttribute("data-turn-key");
+      const target = byId.get(id);
+      if (!target) continue;
+      for (const root of messageRoots(row)) appendExtras(target, visibleExtras(root));
+    }
     return buildResult(messages, expected, displayed, warnings);
   }
 
@@ -173,6 +180,13 @@
     return blocksToMarkdown(clone);
   }
 
+  function messageRoots(row) {
+    const user = row.querySelector(USER_SELECTOR);
+    if (user) return [user];
+    const assistant = row.querySelector(ASSISTANT_SELECTOR);
+    return Array.from(assistant?.querySelectorAll?.(ASSISTANT_TEXT_SELECTOR) || []);
+  }
+
   function extractRow(row) {
     const user = row.querySelector(USER_SELECTOR);
     const assistant = row.querySelector(ASSISTANT_SELECTOR);
@@ -191,10 +205,11 @@
     } else {
       return null;
     }
-    if (!markdown) return null;
+    const extras = messageRoots(row).map(visibleExtras);
+    if (!markdown && !extras.some(e => e.svgs.length || e.links.length)) return null;
 
     const turnKey = row.querySelector("[data-turn-key]")?.getAttribute("data-turn-key") || null;
-    return {
+    const result = {
       index: Number(row.dataset.index),
       turnId: turnKey,
       messageId: turnKey,
@@ -206,6 +221,8 @@
       // Only rows whose action bar has rendered carry a <time>.
       createdAt: row.querySelector("time[datetime]")?.getAttribute("datetime") || null
     };
+    for (const extra of extras) appendExtras(result, extra);
+    return result;
   }
 
   // Wait until the set of mounted rows and the scroll height stop changing.

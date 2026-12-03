@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AI Conversation Exporter",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Export the current ChatGPT or Claude conversation to Markdown, JSON, or text.",
   "permissions": [
     "activeTab",

@@ -404,6 +404,48 @@ async function runTests(source) {
     check(r.messages.length===count && r.messages.every((m,i)=>m.text==="turn "+i) && r.missing===0,"virtualized transcript lost or reordered");
     check(queries<count*5,"empty shells repeatedly scanned: "+queries);
   });
+
+  await test("Explicit visible citation URLs supplement metadata without copying secrets", async () => {
+    const f=chatFixture();
+    f.mapping.b.message.metadata.content_references=[{items:[{url:"https://example.org/source",title:"Source"},{url:"https://example.org/private?token=synthetic-secret",title:"Private"}]}];
+    const r=await loadAdapter("chatgpt",f);
+    check(r.messages[1].recoveredLinks?.length===1 && r.messages[1].recoveredLinks[0].url==="https://example.org/source" && !JSON.stringify(r).includes("synthetic-secret"),"reference recovery or privacy");
+  });
+  await test("Mounted message extras supplement only exact selected IDs", async () => {
+    const root={querySelectorAll:s=>s==="a[href]"?[{getAttribute:()=>"https://example.org/mounted",textContent:"Mounted"}]:[]};
+    const node={dataset:{messageId:"b"},querySelector:()=>root};
+    const r=await loadAdapter("chatgpt",chatFixture(),{document:{querySelectorAll:()=>[{querySelector:()=>node}]}});
+    check(!r.messages[0].recoveredLinks && r.messages[1].recoveredLinks?.[0].url==="https://example.org/mounted","mounted link mismatch");
+  });
+  await test("SVG recovery retains geometry and removes active or external content", async () => {
+    const h=sharedHarness(sample());
+    const el=(localName,attrs={},childNodes=[])=>({nodeType:1,localName,attributes:Object.entries(attrs).map(([name,value])=>({name,value})),childNodes});
+    const svg=el("svg",{viewBox:"0 0 100 100",onload:"private-handler"},[el("circle",{cx:"50",cy:"50",r:"20",fill:"url(#paint)"}),el("script",{},[{nodeType:3,nodeValue:"private-script"}]),el("use",{href:"https://example.org/private"}),el("foreignObject",{},[{nodeType:3,nodeValue:"private-frame"}])]);
+    const value=h.global.ChatExport.safeSvgSource(svg);
+    check(value.includes('<circle cx="50"') && value.includes('fill="url(#paint)"') && !/private-|script|onload|foreignObject/.test(value),"unsafe SVG or missing geometry");
+  });
+  await test("Recovered links and fenced SVG survive Markdown, transfer, text and JSON", async () => {
+    for(const format of ["markdown","transfer","text","json"]){
+      const r=sample();r.messages[0].recoveredLinks=[{url:"https://example.org/source",label:"Source"}];r.messages[0].recoveredSvg=['<svg viewBox="0 0 100 100"><circle r="5"></circle></svg>'];
+      const h=sharedHarness(r);const out=await h.call({type:"chat-export-run",format});
+      check(out.ok && out.content.includes("https://example.org/source") && out.content.includes("<svg") && (format==="json" || out.content.includes("Recovered static SVG")),"visual output missing in "+format);
+    }
+  });
+  await test("Visual scan merges only matching IDs and roles", async () => {
+    const h=sharedHarness(sample()),r={messages:[{messageId:"a",role:"user",markdown:"original"}],warnings:[]};
+    h.global.ChatExport.mergeRecoveredVisuals(r,{messages:[{messageId:"a",role:"user",recoveredSvg:["<svg/>"]},{messageId:"b",role:"assistant",recoveredLinks:[{url:"https://other.example",label:"Wrong"}]},{messageId:"a",role:"assistant",recoveredSvg:["wrong role"]}],warnings:[],missing:0});
+    check(r.messages[0].recoveredSvg.join("")==="<svg/>" && !r.messages[0].recoveredLinks && r.warnings.some(w=>w.includes("not be matched")),"unsafe merge");
+  });
+  await test("Primary popup download uses compact defaults independently of advanced options", async () => {
+    const nodes=new Map();const element=id=>{if(!nodes.has(id))nodes.set(id,{disabled:true,style:{},value:"json",checked:true,addEventListener(event,fn){this[event]=fn;}});return nodes.get(id);};
+    let query;
+    class Params {constructor(x){if(typeof x==="object")query=x;}has(){return false;}toString(){return "synthetic";}}
+    const chrome={tabs:{query:async()=>[{id:1,url:"https://chatgpt.com/c/synthetic"}],sendMessage:async()=>({turns:1,loaded:1,site:"ChatGPT"})},runtime:{getURL:s=>s,onMessage:{addListener(){}}},windows:{create:async()=>{}}};
+    new Function("document","location","chrome","URLSearchParams","window",source["popup.js"])({querySelector:element},{search:""},chrome,Params,{close(){}});
+    for(let i=0;i<20;i++)await Promise.resolve();
+    await element("#download").click();
+    check(query?.format==="markdown" && query.loadAll==="true" && query.timestamps==="false" && query.recoverVisuals==="false","primary defaults changed");
+  });
   return results;
 }
 

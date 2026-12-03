@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const { sleep, blocksToMarkdown, toIsoTimestamp, sendProgress, isCancelled, checkCancelled, fetchLocal, walkBranch, buildResult, register } = globalThis.ChatExport;
+  const { sleep, blocksToMarkdown, toIsoTimestamp, sendProgress, isCancelled, checkCancelled, fetchLocal, walkBranch, buildResult, visibleExtras, referenceExtras, appendExtras, mergeRecoveredVisuals, register } = globalThis.ChatExport;
 
   const TURN_SELECTOR = "#thread section[data-turn-id][data-turn]";
   const MESSAGE_SELECTOR = "[data-message-author-role]";
@@ -27,8 +27,9 @@
       const label = `[Image: ${name}]`;
       if (!markdown.includes(label)) markdown = markdown ? `${label}\n\n${markdown}` : label;
     }
-    if (!markdown && !attachments.length) return null;
-    return {
+    const extras = visibleExtras(markdownRoot);
+    if (!markdown && !attachments.length && !extras.svgs.length && !extras.links.length) return null;
+    const result = {
       index: Number((turn.dataset.testid || turn.getAttribute("data-testid") || "").match(/(\d+)$/)?.[1]) || 0,
       turnId: turn.dataset.turnId,
       messageId: message.dataset.messageId || null,
@@ -38,6 +39,8 @@
       text,
       attachments
     };
+    appendExtras(result, extras);
+    return result;
   }
 
   function inspect() {
@@ -222,7 +225,7 @@
         warnings.add("A visible message had no exportable text.");
         continue;
       }
-      messages.push({
+      const exported = {
         index: expected,
         turnId: nodeId,
         messageId: raw.id || node?.id || null,
@@ -231,17 +234,26 @@
         markdown: entry.text,
         text: entry.text,
         attachments: entry.attachments
-      });
+      };
+      appendExtras(exported, referenceExtras(raw.metadata));
+      messages.push(exported);
     }
     if (!messages.length) throw new Error("Conversation metadata did not contain exportable messages.");
     const selectedIds = new Set(selected.flatMap(([id, node]) => [id, node?.message?.id, node?.id]).filter(Boolean));
     const exportedIds = new Set(messages.flatMap((message) => [message.turnId, message.messageId]).filter(Boolean));
     const visible = Array.from(document.querySelectorAll(TURN_SELECTOR));
+    const byMessageId = new Map(messages.filter(m => m.messageId).map(m => [m.messageId,m]));
     let unmatchedVisible = 0;
     for (const turn of visible) {
-      const id = turn.querySelector(MESSAGE_SELECTOR)?.dataset.messageId;
+      const node = turn.querySelector(MESSAGE_SELECTOR);
+      const id = node?.dataset.messageId;
       if (id && !selectedIds.has(id)) throw new Error("Metadata branch does not match the displayed conversation.");
       if (id && !exportedIds.has(id)) unmatchedVisible++;
+      const target = byMessageId.get(id);
+      if (target && node?.querySelector) {
+        const root = node.querySelector(".markdown") || node.querySelector('[data-testid="collapsible-user-message-content"]') || node;
+        appendExtras(target, visibleExtras(root));
+      }
     }
     if (visible.length > expected) warnings.add("The page advertises more turn shells than the selected metadata path.");
     if (unmatchedVisible) warnings.add("One or more mounted messages are absent from the exported path.");
@@ -269,7 +281,7 @@
     return raw && raw !== "ChatGPT" ? raw : "ChatGPT Conversation";
   }
 
-  async function collect({ loadAll, includeTimestamps }) {
+  async function collect({ loadAll, includeTimestamps, recoverVisuals }) {
     let result;
     // Keep successful metadata only within this export; a failed request can still
     // be retried once during optional timestamp enrichment as before.
@@ -297,6 +309,11 @@
     }
 
     checkCancelled();
+    if (loadAll && recoverVisuals && result.source === "metadata") {
+      sendProgress("Recovering older rendered visuals", 0, inspect().turns);
+      try { mergeRecoveredVisuals(result, await collectAll(true)); }
+      catch (_error) { checkCancelled(); result.warnings.push("The optional rendered visual scan could not finish."); }
+    }
     if (includeTimestamps && result.source !== "metadata" && result.timestampStatus !== "available") {
       sendProgress("Adding dates", result.messages.length, result.total);
       await addTimestamps(result, readMetadata);

@@ -133,7 +133,7 @@ downloads API documentation:
 
 ## Regression tests
 
-Run `node tests/export.test.js` using Node.js 20 or newer from the repository root. The synthetic tests cover selected paths, missing data, whitespace, attachment notices, output formats, cancellation, and standalone ordering. They do not access any real conversation, account or network. The suite now contains 48 checks, including privacy filtering, attachment payload exclusion, Unicode and large-transcript rendering, timestamp opt-out and concurrent/cancelled export recovery. These tests exercise synthetic JavaScript fixtures; passing them does not qualify Chrome extension messaging, popup downloads, clipboard permissions or either live site's current DOM/API.
+Run `node tests/export.test.js` using Node.js 20 or newer from the repository root. The synthetic tests cover selected paths, missing data, whitespace, attachment notices, output formats, cancellation, and standalone ordering. They do not access any real conversation, account or network. The suite now contains 54 checks, including privacy filtering, attachment payload exclusion, Unicode and large-transcript rendering, timestamp opt-out and concurrent/cancelled export recovery. These tests exercise synthetic JavaScript fixtures; passing them does not qualify Chrome extension messaging, popup downloads, clipboard permissions or either live site's current DOM/API.
 
 ### 1.6.0 architecture and safety
 
@@ -152,3 +152,9 @@ The exporter rejects unsupported format/action values and checks the original co
 ### 1.8.0 packaging and performance
 
 The seven runtime files now live in `extension/`; development notes, tests and the standalone fallback remain separate at the repository root. Load only the extension folder in Chrome or Edge. The ChatGPT exporter reuses successful metadata within a single export, avoids fetching the same metadata again when it contains no timestamps, and scans mounted nodes rather than every empty turn shell during scrolling. Claude attempts the saved organization before listing alternatives. These changes retain the original full-export path and optional timestamp retry after failed metadata retrieval. If the metadata route is unavailable, scrolling can still be slow: virtualized messages must actually mount. Live elapsed-time improvement is not yet measured. No new permissions or external services.
+
+### 1.9.0 emergency continuation interface and visual recovery
+
+The primary Download conversation button exports standard Markdown with all messages requested and individual timestamps off. The expandable Other export options retains Transfer Markdown (with context-recovery instructions), plain text, JSON, timestamps, partial export, Copy to clipboard and Developer console. The light/dark interface uses native HTML/CSS and original circular inline SVG artwork; no assets or dependencies were added.
+
+Recoverable citation URLs and links from mounted message content are supplemented only when not already present in the transcript. Rendered substantive SVGs are reconstructed as inert, fenced source using an allowlist; no script, external asset, event handler or whole page is serialized. Visible source code in messages remains intact. The optional slower visual scan mounts older turns and merges only exact matching message IDs and roles. It cannot recover private frame internals, original interactive runtime/state, inaccessible files or all off-screen visual content. Do not assume a static SVG is an interactive visualization. Sandbox links may expire in a new chat. JSON keeps supplemental structured fields; Markdown and text include readable source blocks. Existing privacy protections and original credits remain.
