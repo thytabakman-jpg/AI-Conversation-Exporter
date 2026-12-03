@@ -250,6 +250,91 @@ async function runTests(source) {
     check(r.messages[0].markdown===original && r.messages[0].text===original,"prompt whitespace lost");
     check(r.missing===1 && r.warnings.some(x=>x.includes("turn list changed")), "changed inventory not disclosed");
   });
+
+  await test("ChatGPT excludes hidden, redacted and internal recipient records", async () => {
+    for (const metadata of [{is_visually_hidden_from_conversation:true},{is_hidden:true},{hidden:true},{is_redacted:true}]) {
+      const f=chatFixture(); f.mapping.b.message.metadata=metadata;
+      const r=await loadAdapter("chatgpt",f);
+      check(r.messages.length===1 && !r.messages.some(m=>m.text==="answer"),"hidden record exported");
+    }
+    for (const attributes of [{channel:"analysis"},{recipient:"tool.synthetic"}]) {
+      const f=chatFixture(); Object.assign(f.mapping.b.message,attributes);
+      const r=await loadAdapter("chatgpt",f);
+      check(r.messages.length===1,"internal assistant record exported");
+    }
+  });
+  await test("ChatGPT non-text parts are labelled without leaking raw payloads", async () => {
+    const f=chatFixture();
+    f.mapping.b.message.content.parts=["visible",{asset_pointer:"private-synthetic-url"}];
+    const r=await loadAdapter("chatgpt",f);
+    check(r.messages[1].text.includes("[Non-text content not embedded]") && !JSON.stringify(r).includes("private-synthetic-url") && r.warnings.length,"non-text privacy or warning");
+  });
+  await test("ChatGPT attachment labels are deduplicated", async () => {
+    const f=chatFixture(); f.mapping.a.message.metadata.attachments=[{name:"one.pdf"},{file_name:"one.pdf"}];
+    const r=await loadAdapter("chatgpt",f);
+    check(r.messages[0].attachments.length===1 && r.messages[0].text.split("[Attachment: one.pdf]").length===2,"duplicated attachment");
+  });
+  await test("Claude root sentinel terminates the selected branch", async () => {
+    const f=claudeFixture(); f.chat_messages[0].parent_message_uuid="00000000-0000-0000-0000-000000000000";
+    const r=await claudeLoad(f);
+    check(r.messages.length===2 && r.messages[1].text==="answer","root sentinel or branch changed");
+  });
+  await test("Claude attachment variants preserve unique names and omit file payloads", async () => {
+    const f=claudeFixture();
+    Object.assign(f.chat_messages[0],{attachments:[{file_name:"one.pdf",url:"private-synthetic-url"}],files:[{name:"one.pdf"}],files_v2:[{name:"two.txt"}]});
+    const r=await claudeLoad(f);
+    check(r.messages[0].attachments.join(",")==="one.pdf,two.txt" && !JSON.stringify(r).includes("private-synthetic-url") && r.warnings.length,"attachment metadata leakage or loss");
+  });
+  await test("Timestamp opt-out removes all three timestamp fields", async () => {
+    const h=sharedHarness(sample("metadata"));
+    const r=await h.call({type:"chat-export-run",format:"json",includeTimestamps:false});
+    const m=JSON.parse(r.content).messages[0];
+    check(r.ok && !r.timestampsRequested && r.timestamps===0 && m.createdAt===null && m.createdAtLocal===null && m.createdAtPacific===null,"timestamp opt-out failed");
+  });
+  await test("Unknown and malformed dates remain null", async () => {
+    const h=sharedHarness({messages:[null,"","not-a-date"].map(createdAt=>({role:"user",markdown:"x",text:"x",createdAt})),total:3,missing:0,source:"metadata"});
+    const r=await h.call({type:"chat-export-run",format:"json",includeTimestamps:true});
+    check(r.ok && r.timestamps===0 && JSON.parse(r.content).messages.every(m=>m.createdAt===null && m.createdAtLocal===null && m.createdAtPacific===null),"invalid date accepted");
+  });
+  await test("Large Unicode transcript survives JSON and transfer rendering", async () => {
+    const body="  Hebrew \u05e9\u05dc\u05d5\u05dd \u{1F642}\n\`\`\`\n  code  \n\`\`\`\n\n".repeat(60000);
+    const f={messages:[{role:"user",markdown:body,text:body}],total:1,missing:0,source:"metadata"};
+    const h=sharedHarness(f);
+    const json=await h.call({type:"chat-export-run",format:"json"});
+    const transfer=await h.call({type:"chat-export-run",format:"transfer"});
+    check(json.ok && JSON.parse(json.content).messages[0].text===body && transfer.ok && transfer.content.endsWith(body+"\n"),"large Unicode transcript truncated");
+  });
+  await test("A second simultaneous export is rejected and the first completes", async () => {
+    let finish;
+    const h=sharedHarness(sample(),{collect:()=>new Promise(resolve=>{finish=resolve;})});
+    const first=h.call({type:"chat-export-run",format:"json"});
+    const second=await h.call({type:"chat-export-run",format:"text"});
+    check(!second.ok && second.error.includes("already running"),"concurrent export accepted");
+    finish(sample());
+    check((await first).ok,"original export disturbed");
+  });
+  await test("A cancelled export can be retried in the same tab", async () => {
+    let finish, calls=0;
+    const h=sharedHarness(sample(),{collect:()=>++calls===1?new Promise(resolve=>{finish=resolve;}):Promise.resolve(sample())});
+    const first=h.call({type:"chat-export-run",format:"json"});
+    await h.call({type:"chat-export-cancel"});
+    finish(sample());
+    check(!(await first).ok && (await h.call({type:"chat-export-run",format:"json"})).ok,"cancel state poisoned retry");
+  });
+  await test("Unsupported origins cannot make credentialed requests", async () => {
+    const h=sharedHarness(sample());
+    h.location.origin="https://example.invalid";
+    await rejects(()=>h.global.ChatExport.fetchLocal("/api/auth/session"));
+    check(!h.network(),"credentialed request escaped supported origins");
+  });
+  await test("Claude credentialed requests reject unrelated endpoints", async () => {
+    const h=sharedHarness(sample());
+    h.location.origin="https://claude.ai";
+    await rejects(()=>h.global.ChatExport.fetchLocal("/api/auth/session"));
+    await rejects(()=>h.global.ChatExport.fetchLocal("/api/organizations/org/chat_conversations/id?tree=False"));
+    await h.global.ChatExport.fetchLocal("/api/organizations/org/chat_conversations/id?tree=True&rendering_mode=messages&render_all_tools=true");
+    check(h.network().url.startsWith("https://claude.ai/") && h.network().options.method==="GET" && h.network().options.redirect==="error","Claude endpoint policy changed");
+  });
   return results;
 }
 
