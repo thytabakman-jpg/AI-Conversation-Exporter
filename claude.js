@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const { sleep, blocksToMarkdown, sendProgress, isCancelled, checkCancelled, fetchLocal, register } = globalThis.ChatExport;
+  const { sleep, blocksToMarkdown, sendProgress, checkCancelled, fetchLocal, walkBranch, buildResult, register } = globalThis.ChatExport;
 
   const ROW_SELECTOR = '[data-testid="transcript-row"][data-index]';
   const USER_SELECTOR = '[data-testid="user-message"]';
@@ -70,24 +70,24 @@
   // Follow the branch the user is viewing: walk parents from the current leaf.
   function selectedBranch(conversation) {
     const messages = Array.isArray(conversation?.chat_messages) ? conversation.chat_messages : [];
-    const byId = new Map(messages.map((message) => [message.uuid, message]));
-    const leaf = conversation?.current_leaf_message_uuid;
-    if (!leaf || !byId.has(leaf)) throw new Error("Selected Claude branch could not be established.");
-    const path = [];
-    const seen = new Set();
-    let id = leaf;
-    while (id && id !== "00000000-0000-0000-0000-000000000000") {
-      if (!byId.has(id) || seen.has(id)) throw new Error("Claude conversation branch is broken or cyclic.");
-      seen.add(id);
-      path.push(byId.get(id));
-      id = byId.get(id).parent_message_uuid;
+    const byId = new Map();
+    for (const message of messages) {
+      if (!message?.uuid || byId.has(message.uuid)) throw new Error("Claude conversation has missing or duplicate message IDs.");
+      byId.set(message.uuid, message);
     }
-    return path.reverse();
+    return walkBranch(conversation?.current_leaf_message_uuid, id => byId.get(id),
+      message => message.parent_message_uuid, id => id == null || id === "" || id === "00000000-0000-0000-0000-000000000000")
+      .map(([, message]) => message);
   }
 
   // Only visible text blocks; thinking, tool calls and tool results are skipped.
-  function messageText(message) {
+  function messageText(message, warnings) {
     const blocks = Array.isArray(message?.content) ? message.content : [];
+    const intentionallyExcluded = new Set(["thinking", "redacted_thinking", "tool_use", "tool_result"]);
+    for (const block of blocks) {
+      if (block?.type !== "text" && !intentionallyExcluded.has(block?.type)) warnings.add("Unsupported Claude content was not embedded.");
+      if (block?.type === "text" && typeof block.text !== "string") warnings.add("A Claude text block could not be reconstructed.");
+    }
     const texts = blocks
       .filter((block) => block?.type === "text" && typeof block.text === "string")
       .map((block) => block.text);
@@ -114,7 +114,7 @@
       if (!role) continue;
       expected++;
       const attachments = attachmentNames(raw);
-      const body = messageText(raw);
+      const body = messageText(raw, warnings);
       const markdown = [...attachments.map((name) => `[Attachment: ${name}]`), body].filter(Boolean).join("\n\n");
       if (attachments.length) warnings.add("Attachment contents are not embedded; labels only.");
       if (!markdown.trim()) { warnings.add("A message contained no exportable visible text."); continue; }
@@ -133,9 +133,9 @@
     }
 
     if (!messages.length) throw new Error("Claude conversation data did not contain exportable messages.");
-    const total = Math.max(expected, totalRows());
-    if (total > expected) warnings.add("The page advertises more rows than the selected metadata path.");
-    return { messages, total, missing: Math.max(0, total - messages.length), warnings: [...warnings], source: "metadata" };
+    const displayed = totalRows();
+    if (displayed > expected) warnings.add("The page advertises more rows than the selected metadata path.");
+    return buildResult(messages, expected, displayed, warnings);
   }
 
   // ---- DOM (virtualized transcript) ----
@@ -206,6 +206,7 @@
     let last = "";
     let stable = 0;
     while (Date.now() - started < SETTLE_MAX_MS) {
+      checkCancelled();
       await sleep(SETTLE_POLL_MS);
       const root = scrollRoot();
       const signature = `${renderedRows().map((row) => row.dataset.index).join(",")}|${root.scrollHeight}`;
@@ -240,7 +241,7 @@
         // then sweep downward once with stable indices.
         let lastTotal = -1;
         for (let attempt = 0; attempt < MAX_TOP_ATTEMPTS; attempt += 1) {
-          if (isCancelled()) throw new Error("Export cancelled.");
+          checkCancelled();
           root.scrollTop = 0;
           await settle();
           const total = totalRows();
@@ -253,7 +254,7 @@
         captured.clear();
         let stuck = 0;
         while (true) {
-          if (isCancelled()) throw new Error("Export cancelled.");
+          checkCancelled();
           capture();
           const total = totalRows();
           sendProgress("Loading", captured.size, total);

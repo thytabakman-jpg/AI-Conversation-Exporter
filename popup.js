@@ -77,7 +77,7 @@ async function run(action) {
     }
 
     const warnings = [...(response.warnings || [])];
-    if (response.missing) warnings.unshift(`${response.missing} known turn(s) could not be exported.`);
+    // The shared export engine supplies the same diagnostics as the file.
     const warning = warnings.length ? ` Warning: ${warnings.join(" ")}` : " Selected path checked; rich content may be omitted.";
     const timestamps = response.timestampsRequested
       ? ` ${response.timestamps}/${response.count} timestamps found.`

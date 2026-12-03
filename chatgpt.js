@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const { sleep, blocksToMarkdown, toIsoTimestamp, sendProgress, isCancelled, checkCancelled, fetchLocal, register } = globalThis.ChatExport;
+  const { sleep, blocksToMarkdown, toIsoTimestamp, sendProgress, isCancelled, checkCancelled, fetchLocal, walkBranch, buildResult, register } = globalThis.ChatExport;
 
   const TURN_SELECTOR = "#thread section[data-turn-id][data-turn]";
   const MESSAGE_SELECTOR = "[data-message-author-role]";
@@ -59,8 +59,9 @@
     const originalTop = scrollRoot?.scrollTop || 0;
     const messages = new Map();
 
-    const captureLoaded = () => {
+    const captureLoaded = (refresh = false) => {
       for (const [index, turn] of turns.entries()) {
+        if (!refresh && messages.has(turn.dataset.turnId)) continue;
         const message = extractMessage(turn);
         if (message) messages.set(message.turnId, { ...message, index: index + 1 });
       }
@@ -70,7 +71,7 @@
     try {
       if (loadAll) {
         for (let index = 0; index < turns.length; index += 1) {
-          if (isCancelled()) throw new Error("Export cancelled.");
+          checkCancelled();
           const turn = turns[index];
           if (!messages.has(turn.dataset.turnId)) {
             turn.scrollIntoView({ block: "center", behavior: "instant" });
@@ -80,6 +81,8 @@
           }
           sendProgress("Loading", messages.size, turns.length);
         }
+        checkCancelled();
+        captureLoaded(true);
       }
     } finally {
       if (scrollRoot) scrollRoot.scrollTo({ top: originalTop, behavior: "instant" });
@@ -157,19 +160,8 @@
       !(role === "assistant" && (message.channel === "analysis" || (message.recipient && message.recipient !== "all")));
   }
   function selectedMetadataNodes(metadata) {
-    const mapping = metadata?.mapping;
-    const currentNode = metadata?.current_node;
-    if (!mapping || !currentNode || !Object.hasOwn(mapping, currentNode)) throw new Error("Selected conversation branch could not be established.");
-    const path = [];
-    const seen = new Set();
-    let nodeId = currentNode;
-    while (nodeId) {
-      if (!Object.hasOwn(mapping, nodeId) || seen.has(nodeId)) throw new Error("Conversation branch is broken or cyclic.");
-      seen.add(nodeId);
-      path.push([nodeId, mapping[nodeId]]);
-      nodeId = mapping[nodeId]?.parent;
-    }
-    return path.reverse();
+    const mapping = metadata?.mapping || {};
+    return walkBranch(metadata?.current_node, id => Object.hasOwn(mapping, id) ? mapping[id] : null, node => node.parent);
   }
 
   function applyTimestampsFromMetadata(result, metadata) {
@@ -238,8 +230,7 @@
     }
     if (visible.length > expected) warnings.add("The page advertises more turn shells than the selected metadata path.");
     if (unmatchedVisible) warnings.add("One or more mounted messages are absent from the exported path.");
-    const total = Math.max(expected, visible.length, messages.length + unmatchedVisible);
-    const result = { messages, total, missing: Math.max(0, total - messages.length), warnings: [...warnings], source: "metadata" };
+    const result = buildResult(messages, expected, Math.max(visible.length, messages.length + unmatchedVisible), warnings);
     if (includeTimestamps) applyTimestampsFromMetadata(result, metadata);
     return result;
   }
@@ -253,6 +244,7 @@
       const metadata = await fetchConversationMetadata(conversationId);
       applyTimestampsFromMetadata(result, metadata);
     } catch (_error) {
+      checkCancelled();
       // Timestamp enrichment is optional; the DOM export remains valid.
     }
   }

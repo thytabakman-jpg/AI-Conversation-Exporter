@@ -119,3 +119,7 @@ downloads API documentation:
 ## Regression tests
 
 Run `node tests/export.test.js` using Node.js 20 or newer from the repository root. The synthetic tests cover selected paths, missing data, whitespace, attachment notices, output formats, cancellation, and standalone ordering. They do not access any real conversation, account or network.
+
+### 1.6.0 architecture and safety
+
+Shared helpers own branch traversal, expected-count arithmetic and export warnings. Site adapters retain site-specific selectors, authentication and content rules. Credentialed requests are GET-only and restricted to known conversation endpoints on the current site; redirects are rejected. Export metadata retains the conversation path but not query parameters or fragments. Switching paths during an export discards its result. Windows reserved filenames are escaped. Claude warns about unsupported rich blocks; attachment bytes and intentionally excluded internal records remain outside the transcript. DOM fallback cannot certify a complete server transcript. Original formats and actions remain available.

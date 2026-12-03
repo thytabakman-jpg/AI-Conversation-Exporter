@@ -9,18 +9,58 @@
   let cancelled = false;
   let running = false;
   let controller = null;
+  let activeConversation = null;
+
+  // Keep the conversation path, never transient URL parameters or fragments.
+  function conversationKey() {
+    return location.href.split(/[?#]/, 1)[0];
+  }
+
+  // A selected branch is a single acyclic path, not a chronological sort of the tree.
+  function walkBranch(leaf, lookup, parentOf, isRoot = id => id == null || id === "") {
+    if (!leaf || !lookup(leaf)) throw new Error("Selected conversation branch could not be established.");
+    const path = [];
+    const seen = new Set();
+    let id = leaf;
+    while (!isRoot(id)) {
+      const node = lookup(id);
+      if (!node || seen.has(id)) throw new Error("Conversation branch is broken or cyclic.");
+      seen.add(id);
+      path.push([id, node]);
+      id = parentOf(node);
+    }
+    return path.reverse();
+  }
+
+  function buildResult(messages, expected, displayed, warnings, source = "metadata") {
+    const total = Math.max(messages.length, expected, displayed);
+    return { messages, total, missing: total - messages.length, warnings: [...new Set(warnings)], source };
+  }
+
+  function resultWarnings(result) {
+    const warnings = new Set(result.warnings || []);
+    if (result.missing) warnings.add(`${result.missing} known turn(s) could not be exported.`);
+    if (result.source === "dom") warnings.add("DOM export: only discovered turns can be counted; server completeness is unverified.");
+    if (result.messages.some(message => message.attachments?.length)) warnings.add("Attachment contents are not embedded; labels only.");
+    return [...warnings];
+  }
   function checkCancelled() {
     if (cancelled) throw new Error("Export cancelled.");
+    if (activeConversation !== null && conversationKey() !== activeConversation) throw new Error("Conversation changed during export. Reopen the exporter and try again.");
   }
   async function fetchLocal(path, options = {}) {
     checkCancelled();
     const allowed = new Set(["https://chatgpt.com", "https://chat.openai.com", "https://claude.ai"]);
     if (!allowed.has(location.origin) || !path.startsWith("/") || path.startsWith("//")) throw new Error("Refused non-local conversation request.");
+    const allowedPath = location.origin === "https://claude.ai"
+      ? path === "/api/organizations" || /^\/api\/organizations\/[a-zA-Z0-9-]+\/chat_conversations\/[a-zA-Z0-9-]+\?tree=True&rendering_mode=messages&render_all_tools=true$/.test(path)
+      : path === "/api/auth/session" || /^\/backend-api\/conversation\/[a-zA-Z0-9-]+$/.test(path);
+    if (!allowedPath) throw new Error("Refused unrecognized conversation endpoint.");
     const url = new URL(path, location.origin);
     if (url.origin !== location.origin) throw new Error("Refused cross-origin request.");
     const timeout = AbortSignal.timeout(30000);
     const signal = controller ? AbortSignal.any([controller.signal, timeout]) : timeout;
-    return fetch(url.href, { ...options, credentials: "include", redirect: "error", signal });
+    return fetch(url.href, { method: "GET", headers: options.headers, credentials: "include", redirect: "error", signal });
   }
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -193,21 +233,22 @@
   }
 
   function safeFilename(title) {
-    return title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").replace(/\s+/g, " ").trim().slice(0, 100) || "conversation";
+    let name = title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").replace(/\s+/g, " ").trim().slice(0, 100).replace(/[. ]+$/, "") || "conversation";
+    // Windows device names are reserved even with a filename extension.
+    if (/^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(name)) name = "Conversation " + name;
+    return name;
   }
 
   function render(adapter, result, format) {
     const title = adapter.title();
     const exportedAt = new Date().toISOString();
-    const warnings = [...(result.warnings || [])];
-    if (result.missing) warnings.unshift(`${result.missing} known turn(s) could not be exported.`);
-    if (result.source === "dom") warnings.push("DOM export: only discovered turns can be counted; server completeness is unverified.");
+    const warnings = resultWarnings(result);
     const status = warnings.length ? "unverified" : "selected-path-checked";
     const warningText = warnings.map((warning) => `Warning: ${warning}`).join("\n");
     if (format === "json") {
       return JSON.stringify({
         title,
-        url: location.href,
+        url: conversationKey(),
         exportedAt,
         source: result.source || "unknown",
         missingTurns: result.missing,
@@ -223,7 +264,7 @@
         return `${message.role === "user" ? "USER" : "ASSISTANT"}${timestamp}:\n${message.text || message.markdown}`;
       }).join("\n\n---\n\n");
     }
-    const header = `# ${title}\n\nExported: ${exportedAt}\n\nSource: ${location.href}`;
+    const header = `# ${title}\n\nExported: ${exportedAt}\n\nSource: ${conversationKey()}`;
     const warning = warnings.map((item) => `\n\n> Warning: ${item}`).join("");
     const body = result.messages.map((message) => {
       const timestamp = message.createdAtLocal ? `\n\n*${message.createdAtLocal}*` : "";
@@ -254,6 +295,7 @@
       running = true;
       cancelled = false;
       controller = new AbortController();
+      activeConversation = conversationKey();
       (async () => {
         try {
           const result = await adapter.collect({
@@ -275,7 +317,7 @@
             content,
             count: result.messages.length,
             missing: result.missing,
-            warnings: [...(result.warnings || []), ...(result.source === "dom" ? ["Server completeness is unverified."] : [])],
+            warnings: resultWarnings(result),
             timestampsRequested: Boolean(request.includeTimestamps),
             timestamps: result.timestamps || 0,
             source: result.source || "unknown",
@@ -288,6 +330,7 @@
         } finally {
           running = false;
           controller = null;
+          activeConversation = null;
         }
       })();
       return true;
@@ -302,6 +345,8 @@
     toIsoTimestamp,
     sendProgress,
     fetchLocal,
+    walkBranch,
+    buildResult,
     checkCancelled,
     isCancelled: () => cancelled,
     register
