@@ -184,3 +184,17 @@ fixture of the supplied markup.
   confirm ordinary export still succeeds when the metadata request is blocked.
 - Confirm cancellation and missing-turn warnings.
 - Confirm no token-like strings or full-page fixture data exist in this folder.
+
+## 1.5.0 repair notes
+
+This section supersedes conflicting historical implementation notes above. Metadata extraction rejects ambiguous or broken selected paths rather than mixing all branches. Known missing and unsupported content is reported; DOM-only completeness is explicitly unverified. Metadata strings are preserved without whitespace normalization. Same-origin requests reject redirects and support cancellation/timeouts. Downloads open a dedicated extension window; timestamps display in the browser's local zone while retaining the legacy Pacific JSON field. The standalone fallback emits captured turns in original DOM order. Rich artifacts and attachment bytes remain out of scope; never commit real transcripts or session credentials. Synthetic tests do not certify live browser behaviour.
+
+Regression suite: `node tests/export.test.js` uses synthetic fixtures and mocks only. It exercises both adapters, all export formats, same-origin request constraints, cancellation and standalone ordering. Live-browser checks remain required.
+
+## 1.6.0 boundaries and improvement gate
+
+The platform adapters own site-specific acquisition and interpretation; shared owns branch traversal, count reconciliation, output diagnostics, network policy, source-path safety and lifecycle. The standalone file remains independent to preserve the installation-free capability. Duplicate branch IDs are rejected; missing parents and cycles share one validation path. Existing captured ChatGPT turns are not repeatedly serialized during hydration, with a final refresh of mounted turns. Current file count is unchanged. Physical file merging and automatic semantic summarization were deferred: no demonstrated non-regressive benefit for this change set. No new dependencies or permissions. Native Take-5 certification and live browser qualification are outstanding.
+
+## 1.7.0 improvement gate
+
+GO: optional transfer package (unchanged Markdown transcript with explicit evidence-processing instructions); shared timestamp formatter reuse; empty-result rejection; stable export title; DOM turn-inventory change warnings; whitespace preservation for plain user prompts. Original formats, actions, platforms and standalone fallback retained. No new dependencies, permissions, or files. Actual semantic analysis remains the receiving chat's responsibility. Native GOAL certification remains OPEN: archived main b6c9de7d82d0aa91e54faa91092fe38cf869b979 and integration 88724ffb2efc444d2525b4192553ee535af6d9aa differ from current main b816199f2757029dbc800391b0e9417385a0f78c and integration 7a56b81f2af2d136b6abdeed2529a11e794bcb28. Full verified reconstruction and configured execution were not completed. Live browser and long-message transport tests remain outstanding.

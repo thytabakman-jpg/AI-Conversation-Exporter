@@ -1,9 +1,12 @@
 const $ = (selector) => document.querySelector(selector);
 const controls = [$("#download"), $("#copy"), $("#console")];
 let activeTabId;
+const parameters = new URLSearchParams(location.search);
+const persistent = parameters.has("tabId");
+if (persistent) activeTabId = Number(parameters.get("tabId"));
 
 async function getActiveTab() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const [tab] = persistent ? [await chrome.tabs.get(activeTabId)] : await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) throw new Error("No active browser tab was found.");
   activeTabId = tab.id;
   return tab;
@@ -32,14 +35,23 @@ function setStatus(message, error = false) {
   $("#status").style.color = error ? "#c33" : "";
 }
 
-chrome.runtime.onMessage.addListener((message) => {
-  if (message?.type !== "chat-export-progress") return;
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (message?.type !== "chat-export-progress" || sender.tab?.id !== activeTabId) return;
   $("#progress").max = Math.max(message.total, 1);
   $("#progress").value = message.completed;
   setStatus(`${message.phase}: ${message.completed}/${message.total} turns captured`);
 });
 
 async function run(action) {
+  if (action === "download" && !persistent) {
+    try {
+      if (!activeTabId) await getActiveTab();
+      const query = new URLSearchParams({ tabId: String(activeTabId), format: $("#format").value, loadAll: String($("#loadAll").checked), timestamps: String($("#timestamps").checked), action });
+      await chrome.windows.create({ url: chrome.runtime.getURL("popup.html?" + query), type: "popup", width: 440, height: 490 });
+      window.close();
+    } catch (error) { setStatus(error.message, true); }
+    return;
+  }
   setBusy(true);
   $("#progress").value = 0;
   setStatus("Starting export...");
@@ -64,9 +76,9 @@ async function run(action) {
       await navigator.clipboard.writeText(response.content);
     }
 
-    const warning = response.missing
-      ? ` Warning: ${response.missing} turn(s) could not be hydrated.`
-      : "";
+    const warnings = [...(response.warnings || [])];
+    // The shared export engine supplies the same diagnostics as the file.
+    const warning = warnings.length ? ` Warning: ${warnings.join(" ")}` : " Selected path checked; rich content may be omitted.";
     const timestamps = response.timestampsRequested
       ? ` ${response.timestamps}/${response.count} timestamps found.`
       : "";
@@ -83,8 +95,10 @@ $("#download").addEventListener("click", () => run("download"));
 $("#copy").addEventListener("click", () => run("copy"));
 $("#console").addEventListener("click", () => run("console"));
 $("#cancel").addEventListener("click", async () => {
-  await send({ type: "chat-export-cancel" });
-  setStatus("Cancellation requested...");
+  try {
+    await send({ type: "chat-export-cancel" });
+    setStatus("Cancellation requested...");
+  } catch (error) { setStatus(error.message, true); }
 });
 
 (async () => {
@@ -97,6 +111,12 @@ $("#cancel").addEventListener("click", async () => {
     $("#summary").textContent = info.turns
       ? `${info.site}: ${info.turns} messages found; ${info.loaded} currently loaded.`
       : "No conversation turns found on this page.";
+    if (persistent && parameters.get("action") === "download") {
+      $("#format").value = parameters.get("format");
+      $("#loadAll").checked = parameters.get("loadAll") === "true";
+      $("#timestamps").checked = parameters.get("timestamps") === "true";
+      await run("download");
+    }
   } catch (error) {
     $("#summary").textContent = error.message;
     controls.forEach((control) => { control.disabled = true; });

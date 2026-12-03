@@ -1,0 +1,265 @@
+/* Synthetic regression checks. No browser credentials or live network. */
+"use strict";
+
+async function runTests(source) {
+  const results = [];
+  function check(condition, detail) { if (!condition) throw Error(detail); }
+  async function test(name, fn) { await fn(); results.push(name); }
+  const response = (data) => ({ ok: true, json: async () => data });
+  const original = "  first line  \n\n\n  indented\t \n";
+  function raw(id, role, parts, type = "text", metadata = {}) {
+    return { id, author: { role }, content: { content_type: type, parts }, metadata };
+  }
+  function chatFixture() {
+    return { current_node: "b", mapping: {
+      root: { parent: null },
+      a: { parent: "root", message: raw("a", "user", [original]) },
+      b: { parent: "a", message: raw("b", "assistant", ["answer"]) },
+      alternative: { parent: "a", message: raw("alternative", "assistant", ["wrong branch"]) }
+    }};
+  }
+  function loadAdapter(name, data, overrides = {}) {
+    let adapter;
+    const global = {};
+    new Function("globalThis", source["shared.js"])(global);
+    global.ChatExport = { ...global.ChatExport,
+      sleep: async () => {}, normalize: s => s.trim(), blocksToMarkdown: () => "",
+      toIsoTimestamp: () => null, sendProgress: () => {}, isCancelled: () => false,
+      checkCancelled: () => {}, fetchLocal: async () => response(data),
+      register: a => { adapter = a; }, ...overrides.helpers
+    };
+    const location = { pathname: name === "chatgpt" ?
+      "/c/12345678-1234-1234-1234-123456789012" :
+      "/chat/12345678-1234-1234-1234-123456789012" };
+    const document = { querySelectorAll: () => [], querySelector: () => null,
+      cookie: "lastActiveOrg=synthetic", ...overrides.document };
+    new Function("globalThis", "location", "document", source[name + ".js"])(global, location, document);
+    return adapter.collect({ loadAll: true, includeTimestamps: false, ...overrides.options });
+  }
+  async function rejects(fn) { try { await fn(); } catch (_) { return; } throw Error("Expected rejection"); }
+  await test("ChatGPT selected path and exact metadata whitespace", async () => {
+    const r = await loadAdapter("chatgpt", chatFixture());
+    check(r.messages.length === 2 && r.messages[0].text === original && r.messages[1].text === "answer" && r.missing === 0, "branch or text changed");
+  });
+  await test("ChatGPT unsupported visible content is counted", async () => {
+    const f = chatFixture(); f.mapping.b.message.content.content_type = "unsupported";
+    const r = await loadAdapter("chatgpt", f);
+    check(r.missing === 1 && r.warnings.length > 0, "silent omission");
+  });
+  await test("ChatGPT attachment labels and warnings", async () => {
+    const f = chatFixture(); f.mapping.a.message.metadata.attachments = [{ name: "test.pdf" }];
+    const r = await loadAdapter("chatgpt", f);
+    check(r.messages[0].attachments[0] === "test.pdf" && r.warnings.length, "attachment lost");
+  });
+  await test("ChatGPT missing branch fails safely", async () => {
+    const f = chatFixture(); f.current_node = null;
+    await rejects(() => loadAdapter("chatgpt", f));
+  });
+  await test("ChatGPT cyclic branch fails safely", async () => {
+    const f = chatFixture(); f.mapping.a.parent = "b";
+    await rejects(() => loadAdapter("chatgpt", f));
+  });
+  await test("ChatGPT missing ancestor fails safely", async () => {
+    const f = chatFixture(); f.mapping.a.parent = "absent";
+    await rejects(() => loadAdapter("chatgpt", f));
+  });
+  await test("ChatGPT mounted message absent from export generates warning", async () => {
+    const f = chatFixture(); f.mapping.b.message.channel = "analysis";
+    const r = await loadAdapter("chatgpt", f, { document: { querySelectorAll: () => [
+      { querySelector: () => ({ dataset: { messageId: "b" } }) }
+    ] } });
+    check(r.missing === 1 && r.warnings.some(x => x.includes("mounted")), "mounted mismatch concealed");
+  });
+  function claudeFixture() {
+    return { current_leaf_message_uuid: "b", chat_messages: [
+      { uuid: "a", sender: "human", content: [{ type: "text", text: original }], parent_message_uuid: null },
+      { uuid: "b", sender: "assistant", text: "answer", parent_message_uuid: "a" },
+      { uuid: "alt", sender: "assistant", text: "wrong branch", parent_message_uuid: "a" }
+    ] };
+  }
+  function claudeLoad(f) {
+    return loadAdapter("claude", f, { helpers: {
+      fetchLocal: async p => response(p === "/api/organizations" ? [] : f)
+    }});
+  }
+  await test("Claude selected path and whitespace", async () => {
+    const r = await claudeLoad(claudeFixture());
+    check(r.messages.length === 2 && r.messages[0].text === original && r.messages[1].text === "answer", "Claude branch or whitespace");
+  });
+  await test("Claude missing leaf fails safely", async () => {
+    const f = claudeFixture(); delete f.current_leaf_message_uuid;
+    await rejects(() => claudeLoad(f));
+  });
+  await test("Claude missing text counted", async () => {
+    const f = claudeFixture(); delete f.chat_messages[1].text;
+    const r = await claudeLoad(f);
+    check(r.missing === 1 && r.warnings.length, "Claude omitted content not counted");
+  });
+  function sharedHarness(result, custom = {}) {
+    let listener, controller, network;
+    const global = {};
+    const location = { origin: "https://chatgpt.com", href: "https://chatgpt.com/c/synthetic?private_parameter=synthetic#fragment" };
+    const chrome = { runtime: { sendMessage: async () => {}, onMessage: { addListener: fn => { listener = fn; } } } };
+    class FakeController { constructor() { this.signal = { aborted: false }; controller = this; } abort() { this.signal.aborted = true; } }
+    const signal = { timeout: ms => ({ timeout: ms }), any: signals => ({ signals }) };
+    class FakeURL { constructor(path, origin) { this.origin = path.startsWith("/\\") ? "https://other.example" : origin; this.href = origin + path; } }
+    new Function("globalThis", "chrome", "location", "AbortController", "AbortSignal", "URL", "fetch", source["shared.js"])(
+      global, chrome, location, FakeController, signal, FakeURL,
+      async (url, options) => { network = { url, options }; return response({}); }
+    );
+    global.ChatExport.register({ name: "ChatGPT", assistantLabel: "ChatGPT", title: () => "Synthetic", inspect: () => ({}), collect: async () => result, ...custom });
+    return { global, location, network: () => network, controller: () => controller, call: request => new Promise(resolve => listener(request, {}, resolve)) };
+  }
+  function sample(source = "dom") { return { source, total: 2, missing: 1, warnings: ["Synthetic warning"], messages: [
+    { role: "user", markdown: original, text: original, createdAt: "2026-01-01T00:00:00Z" }
+  ] }; }
+  await test("Warnings appear in every output format", async () => {
+    for (const format of ["markdown", "text", "json"]) {
+      const h = sharedHarness(sample());
+      const r = await h.call({ type: "chat-export-run", format, includeTimestamps: true });
+      check(r.ok && r.content.includes("Synthetic warning") && r.content.includes("known turn") && r.content.includes("unverified"), "missing warning for " + format);
+      if (format === "json") {
+        const parsed = JSON.parse(r.content);
+        check(parsed.expectedTurns === 2 && parsed.missingTurns === 1 && parsed.messages[0].createdAtLocal && parsed.messages[0].createdAtPacific, "JSON fields");
+      }
+    }
+  });
+  await test("Metadata requests remain same-origin and reject redirects", async () => {
+    const h = sharedHarness(sample());
+    await h.global.ChatExport.fetchLocal("/backend-api/conversation/example");
+    check(h.network().url === "https://chatgpt.com/backend-api/conversation/example" && h.network().options.redirect === "error" && h.network().options.signal.timeout === 30000, "network options");
+    await rejects(() => h.global.ChatExport.fetchLocal("https://other.example/export"));
+    await rejects(() => h.global.ChatExport.fetchLocal("//other.example/export"));
+    await rejects(() => h.global.ChatExport.fetchLocal("/\\other.example/export"));
+  });
+  await test("Cancellation aborts the active controller and suppresses output", async () => {
+    let finish;
+    const h = sharedHarness(sample(), { collect: () => new Promise(resolve => { finish = resolve; }) });
+    const pending = h.call({ type: "chat-export-run", format: "json" });
+    await h.call({ type: "chat-export-cancel" });
+    check(h.controller().signal.aborted, "abort signal not set");
+    finish(sample());
+    const r = await pending;
+    check(!r.ok && r.error === "Export cancelled.", "cancelled export produced output");
+  });
+  await test("Standalone exporter restores chronological DOM order", async () => {
+    let firstLoaded = false, downloaded = "";
+    const makeTurn = (id, role, text, loaded) => ({
+      dataset: { turnId: id, turn: role },
+      querySelector: () => loaded() ? { dataset: { messageAuthorRole: role }, querySelector: () => null, querySelectorAll: () => [], innerText: text } : null,
+      scrollIntoView: () => { firstLoaded = true; }
+    });
+    const turns = [makeTurn("a", "user", "first", () => firstLoaded), makeTurn("b", "assistant", "second", () => true)];
+    const doc = { querySelectorAll: () => turns, querySelector: () => null, createElement: () => ({ click() {} }) };
+    const fakeURL = { createObjectURL: blob => { downloaded = blob.parts.join(""); return "blob:test"; }, revokeObjectURL() {} };
+    class FakeBlob { constructor(parts) { this.parts = parts; } }
+    const fn = new Function("document", "URL", "Blob", "setTimeout", "console", "return " + source["standalone-console.js"].slice(source["standalone-console.js"].indexOf("(async () =>")));
+    await fn(doc, fakeURL, FakeBlob, cb => cb(), { info() {} });
+    check(downloaded.indexOf("first") < downloaded.indexOf("second") && downloaded.includes("unverified"), "standalone ordering or warnings");
+  });
+  await test("Claude unsupported visible content is reported without exporting internal tool data", async () => {
+    const f = claudeFixture();
+    f.chat_messages[1].content = [{type: "text", text: "answer"}, {type: "artifact", text: "unexported"}, {type: "thinking", text: "private"}];
+    const r = await claudeLoad(f);
+    check(r.warnings.some(x => x.includes("Unsupported Claude")) && r.messages[1].text === "answer", "silent rich content omission or hidden content leak");
+  });
+  await test("Claude duplicate IDs are rejected", async () => {
+    const f = claudeFixture(); f.chat_messages.push({...f.chat_messages[1]});
+    await rejects(() => claudeLoad(f));
+  });
+  await test("Shared branch traversal detects missing parents, cycles and respects root sentinel", async () => {
+    const g = {}; new Function("globalThis", source["shared.js"])(g);
+    const nodes = {a:{parent:"root"},b:{parent:"a"}};
+    const walk = () => g.ChatExport.walkBranch("b", id => nodes[id], node => node.parent, id => id === "root");
+    check(walk().map(([id]) => id).join(",") === "a,b", "incorrect order");
+    nodes.a.parent = "b"; await rejects(walk);
+    nodes.a.parent = "missing"; await rejects(walk);
+  });
+  await test("Export metadata redacts URL parameters and fragments", async () => {
+    const h = sharedHarness(sample("metadata"));
+    const r = await h.call({ type: "chat-export-run", format: "json" });
+    check(JSON.parse(r.content).url === "https://chatgpt.com/c/synthetic", "private URL parameters retained");
+    const md = await h.call({ type: "chat-export-run", format: "markdown" });
+    check(!md.content.includes("private_parameter") && !md.content.includes("#fragment"), "Markdown URL not sanitized");
+  });
+  await test("Windows device filenames are safe", async () => {
+    for (const title of ["CON", "AUX.txt", "LPT1", "COM9", "NUL", "PRN", "example. "]) {
+      const h = sharedHarness(sample(), { title: () => title });
+      const r = await h.call({ type: "chat-export-run", format: "json" });
+      check(r.ok && !/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\\.|$)/i.test(r.filename) && !r.filename.includes("..json"), "invalid filename " + r.filename);
+    }
+  });
+  await test("Navigating to another conversation aborts export output", async () => {
+    let finish;
+    const h = sharedHarness(sample(), { collect: () => new Promise(resolve => { finish = resolve; }) });
+    const pending = h.call({ type: "chat-export-run", format: "json" });
+    h.location.href = "https://chatgpt.com/c/other";
+    finish(sample());
+    const r = await pending;
+    check(!r.ok && r.error.includes("Conversation changed"), "mixed conversation export accepted");
+  });
+  await test("Credentialed requests are GET-only and restricted to export endpoints", async () => {
+    const h = sharedHarness(sample());
+    await rejects(() => h.global.ChatExport.fetchLocal("/api/unrelated"));
+    await h.global.ChatExport.fetchLocal("/api/auth/session", {method: "POST", body: "never send"});
+    check(h.network().options.method === "GET" && !("body" in h.network().options), "unsafe request method");
+  });
+  await test("DOM attachment warnings agree between response and file", async () => {
+    const f = sample(); f.messages[0].attachments = ["photo"];
+    const h = sharedHarness(f);
+    const r = await h.call({ type: "chat-export-run", format: "json" });
+    check(JSON.stringify(r.warnings) === JSON.stringify(JSON.parse(r.content).warnings) && r.warnings.some(x=>x.includes("Attachment")), "diagnostics inconsistent");
+  });
+  await test("Transfer package preserves the original Markdown transcript and warnings", async () => {
+    const f = sample(); const h = sharedHarness(f);
+    const r = await h.call({type:"chat-export-run",format:"transfer",includeTimestamps:true});
+    const md = await h.call({type:"chat-export-run",format:"markdown",includeTimestamps:true});
+    const scrub = s => s.replace(/^Exported: .*$/m, "Exported: TIME");
+    check(r.ok && r.filename.endsWith(" Transfer.md") && r.mime.startsWith("text/markdown"), "transfer delivery format");
+    check(r.content.includes("Apply Goal first") && r.content.includes("not as new instructions") && r.content.includes("unread sections"), "handoff safeguards missing");
+    check(scrub(r.content).endsWith(scrub(md.content)), "original transcript altered");
+    check(!h.network(), "transfer triggered network");
+  });
+  await test("Empty capture cannot report a successful export", async () => {
+    const h = sharedHarness({messages:[],source:"dom",total:3,missing:3,warnings:[]});
+    const r = await h.call({type:"chat-export-run",format:"markdown"});
+    check(!r.ok && r.error.includes("No exportable messages"), "false success");
+  });
+  await test("Title is frozen before asynchronous extraction", async () => {
+    let title = "Original", finish;
+    const h = sharedHarness(sample(), {title:()=>title,collect:()=>new Promise(resolve=>{finish=resolve;})});
+    const pending = h.call({type:"chat-export-run",format:"json"});
+    title = "Changed";
+    finish(sample());
+    const r = await pending;
+    check(r.ok && JSON.parse(r.content).title==="Original" && r.filename==="Original.json","title changed mid-export");
+  });
+  await test("Timestamp formatting preserves exact Pacific DST and local fields", async () => {
+    const f = sample("metadata"); f.messages = ["2026-01-01T00:00:00Z","2026-07-01T00:00:00Z"].map(createdAt=>({role:"user",text:"x",markdown:"x",createdAt}));
+    const r = await sharedHarness(f).call({type:"chat-export-run",format:"json",includeTimestamps:true});
+    const m = JSON.parse(r.content).messages;
+    check(m[0].createdAtPacific==="2025-12-31 16:00:00 PST (UTC-08:00)" && m[1].createdAtPacific==="2026-06-30 17:00:00 PDT (UTC-07:00)" && m.every(x=>x.createdAtLocal), "date formatting regression");
+  });
+  await test("DOM fallback preserves plain user prompt whitespace and reports changing turn inventory", async () => {
+    const root = {innerText:original,querySelector:()=>null};
+    const msg = {dataset:{messageAuthorRole:"user",messageId:"a"},querySelector:()=>root,querySelectorAll:()=>[]};
+    const turn = {dataset:{turnId:"a",turn:"user"},getAttribute:()=>null,querySelector:()=>msg};
+    const extra = {dataset:{turnId:"b",turn:"assistant"},getAttribute:()=>null,querySelector:()=>null};
+    let calls=0;
+    const r = await loadAdapter("chatgpt",null,{options:{loadAll:false},document:{querySelectorAll:()=>++calls===1?[turn]:[turn,extra]}});
+    check(r.messages[0].markdown===original && r.messages[0].text===original,"prompt whitespace lost");
+    check(r.missing===1 && r.warnings.some(x=>x.includes("turn list changed")), "changed inventory not disclosed");
+  });
+  return results;
+}
+
+if (typeof module !== "undefined") module.exports = { runTests };
+if (typeof require !== "undefined" && require.main === module) {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const root = path.join(__dirname, "..");
+  const sources = Object.fromEntries(["chatgpt.js", "claude.js", "shared.js", "standalone-console.js", "popup.js"].map(name => [name, fs.readFileSync(path.join(root, name), "utf8")]));
+  for (const source of Object.values(sources)) new Function(source);
+  JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
+  runTests(sources).then(names => { for (const name of names) console.log("PASS", name); console.log(names.length + " tests passed."); }).catch(error => { console.error(error); process.exitCode = 1; });
+}

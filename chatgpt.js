@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const { sleep, normalize, blocksToMarkdown, toIsoTimestamp, sendProgress, isCancelled, register } = globalThis.ChatExport;
+  const { sleep, blocksToMarkdown, toIsoTimestamp, sendProgress, isCancelled, checkCancelled, fetchLocal, walkBranch, buildResult, register } = globalThis.ChatExport;
 
   const TURN_SELECTOR = "#thread section[data-turn-id][data-turn]";
   const MESSAGE_SELECTOR = "[data-message-author-role]";
@@ -19,10 +19,13 @@
     const attachments = Array.from(message.querySelectorAll("img[alt]"))
       .map((image) => image.getAttribute("alt"))
       .filter(Boolean);
-    let markdown = blocksToMarkdown(markdownRoot);
+    const text = markdownRoot.innerText ?? markdownRoot.textContent ?? "";
+    // Plain user prompts can contain meaningful indentation, blank lines and code.
+    const plainUser = role === "user" && !markdownRoot.querySelector("a, pre, code, img, table, ul, ol, blockquote, strong, em, b, i, h1, h2, h3, h4, h5, h6");
+    let markdown = plainUser ? text : blocksToMarkdown(markdownRoot);
     for (const name of attachments) {
       const label = `[Image: ${name}]`;
-      if (!markdown.includes(label)) markdown = `${label}\n\n${markdown}`.trim();
+      if (!markdown.includes(label)) markdown = markdown ? `${label}\n\n${markdown}` : label;
     }
     if (!markdown && !attachments.length) return null;
     return {
@@ -32,7 +35,7 @@
       role,
       model: message.dataset.messageModelSlug || null,
       markdown,
-      text: normalize(markdownRoot.innerText || markdownRoot.textContent || ""),
+      text,
       attachments
     };
   }
@@ -59,10 +62,11 @@
     const originalTop = scrollRoot?.scrollTop || 0;
     const messages = new Map();
 
-    const captureLoaded = () => {
-      for (const turn of turns) {
+    const captureLoaded = (refresh = false) => {
+      for (const [index, turn] of turns.entries()) {
+        if (!refresh && messages.has(turn.dataset.turnId)) continue;
         const message = extractMessage(turn);
-        if (message) messages.set(message.turnId, message);
+        if (message) messages.set(message.turnId, { ...message, index: index + 1 });
       }
     };
     captureLoaded();
@@ -70,27 +74,29 @@
     try {
       if (loadAll) {
         for (let index = 0; index < turns.length; index += 1) {
-          if (isCancelled()) throw new Error("Export cancelled.");
+          checkCancelled();
           const turn = turns[index];
           if (!messages.has(turn.dataset.turnId)) {
             turn.scrollIntoView({ block: "center", behavior: "instant" });
             const message = await waitForMessage(turn);
-            if (message) messages.set(message.turnId, message);
+            if (message) messages.set(message.turnId, { ...message, index: index + 1 });
             captureLoaded();
           }
           sendProgress("Loading", messages.size, turns.length);
         }
+        checkCancelled();
+        captureLoaded(true);
       }
     } finally {
       if (scrollRoot) scrollRoot.scrollTo({ top: originalTop, behavior: "instant" });
     }
 
-    return {
-      messages: Array.from(messages.values()).sort((a, b) => a.index - b.index),
-      total: turns.length,
-      missing: turns.length - messages.size,
-      source: "dom"
-    };
+    const finalTurns = Array.from(document.querySelectorAll(TURN_SELECTOR));
+    const initialIds = turns.map(turn => turn.dataset.turnId);
+    const finalIds = finalTurns.map(turn => turn.dataset.turnId);
+    const warnings = [];
+    if (initialIds.length !== finalIds.length || initialIds.some((id, index) => id !== finalIds[index])) warnings.push("The displayed turn list changed during export. Retry when the conversation is stable.");
+    return buildResult(Array.from(messages.values()).sort((a, b) => a.index - b.index), initialIds.length, new Set([...initialIds, ...finalIds]).size, warnings, "dom");
   }
 
   function conversationIdFromUrl() {
@@ -99,8 +105,7 @@
 
   async function fetchConversationMetadata(conversationId) {
     const path = `/backend-api/conversation/${encodeURIComponent(conversationId)}`;
-    const url = new URL(path, location.origin).href;
-    let response = await fetch(url, { credentials: "include" });
+    let response = await fetchLocal(path);
     if (response.ok) {
       return response.json();
     }
@@ -111,67 +116,55 @@
     // Some ChatGPT deployments require the same short-lived bearer token used
     // by the web app. Unauthenticated requests may deliberately return 404.
     // Keep the token only in this function and never log or export it.
-    const sessionUrl = new URL("/api/auth/session", location.origin).href;
-    const sessionResponse = await fetch(sessionUrl, { credentials: "include" });
+    const sessionResponse = await fetchLocal("/api/auth/session");
     if (!sessionResponse.ok) throw new Error("ChatGPT session metadata was unavailable.");
     const session = await sessionResponse.json();
     if (!session.accessToken) throw new Error("ChatGPT session did not provide an access token.");
-    response = await fetch(url, {
-      credentials: "include",
+    response = await fetchLocal(path, {
       headers: { Authorization: `Bearer ${session.accessToken}` }
     });
     if (!response.ok) throw new Error(`Conversation metadata request failed (${response.status}).`);
     return response.json();
   }
 
-  function messageTextFromMetadata(message) {
-    const content = message?.content;
-    if (!content) return "";
-
-    if (typeof content.text === "string") return normalize(content.text);
-    if (!Array.isArray(content.parts)) return "";
-
-    return normalize(content.parts.map((part) => {
-      if (typeof part === "string") return part;
-      if (typeof part?.text === "string") return part.text;
-      if (typeof part?.content === "string") return part.content;
-      if (typeof part?.name === "string") return `[Attachment: ${part.name}]`;
-      return "";
-    }).filter(Boolean).join("\n\n"));
+  function messageContent(message) {
+    const content = message?.content || {};
+    const attachments = new Set();
+    const warnings = [];
+    const parts = [];
+    for (const file of Array.isArray(message?.metadata?.attachments) ? message.metadata.attachments : []) {
+      const name = file?.name || file?.file_name;
+      if (typeof name === "string" && name) attachments.add(name);
+      else warnings.push("An unnamed attachment was not embedded.");
+    }
+    if (typeof content.text === "string") parts.push(content.text);
+    else if (Array.isArray(content.parts)) {
+      for (const part of content.parts) {
+        if (typeof part === "string") parts.push(part);
+        else if (typeof part?.text === "string") parts.push(part.text);
+        else if (typeof part?.content === "string") parts.push(part.content);
+        else if (typeof part?.name === "string") attachments.add(part.name);
+        else {
+          parts.push("[Non-text content not embedded]");
+          warnings.push("A non-text content part could not be reconstructed.");
+        }
+      }
+    } else warnings.push("Unrecognized message content structure.");
+    if (attachments.size) warnings.push("Attachment contents are not embedded; labels only.");
+    const text = [...Array.from(attachments, (name) => "[Attachment: " + name + "]"), ...parts].join("\n\n");
+    return { text, attachments: [...attachments], warnings };
   }
-
-  function isExportableMetadataMessage(message) {
+  function isVisibleMetadataMessage(message) {
     const role = message?.author?.role;
     if (role !== "user" && role !== "assistant") return false;
-    if (!EXPORTABLE_METADATA_CONTENT_TYPES.has(message?.content?.content_type)) return false;
-
     const metadata = message.metadata || {};
-    return !metadata.is_visually_hidden_from_conversation &&
-      !metadata.is_hidden &&
-      !metadata.hidden &&
-      !metadata.is_redacted;
+    return !metadata.is_visually_hidden_from_conversation && !metadata.is_hidden &&
+      !metadata.hidden && !metadata.is_redacted &&
+      !(role === "assistant" && (message.channel === "analysis" || (message.recipient && message.recipient !== "all")));
   }
-
   function selectedMetadataNodes(metadata) {
     const mapping = metadata?.mapping || {};
-    const currentNode = metadata?.current_node;
-    if (currentNode && mapping[currentNode]) {
-      const path = [];
-      const seen = new Set();
-      let nodeId = currentNode;
-      while (nodeId && mapping[nodeId] && !seen.has(nodeId)) {
-        seen.add(nodeId);
-        path.push([nodeId, mapping[nodeId]]);
-        nodeId = mapping[nodeId].parent;
-      }
-      return path.reverse();
-    }
-
-    return Object.entries(mapping).sort(([, left], [, right]) => {
-      const leftTime = left?.message?.create_time || 0;
-      const rightTime = right?.message?.create_time || 0;
-      return leftTime - rightTime;
-    });
+    return walkBranch(metadata?.current_node, id => Object.hasOwn(mapping, id) ? mapping[id] : null, node => node.parent);
   }
 
   function applyTimestampsFromMetadata(result, metadata) {
@@ -199,34 +192,48 @@
 
     const metadata = await fetchConversationMetadata(conversationId);
     const messages = [];
-
-    for (const [nodeId, node] of selectedMetadataNodes(metadata)) {
+    const warnings = new Set();
+    let expected = 0;
+    const selected = selectedMetadataNodes(metadata);
+    for (const [nodeId, node] of selected) {
+      checkCancelled();
       const raw = node?.message;
-      if (!isExportableMetadataMessage(raw)) continue;
-
-      const text = messageTextFromMetadata(raw);
-      if (!text) continue;
-
+      if (!isVisibleMetadataMessage(raw)) continue;
+      expected++;
+      if (!EXPORTABLE_METADATA_CONTENT_TYPES.has(raw?.content?.content_type)) {
+        warnings.add("Unsupported visible message content was omitted.");
+        continue;
+      }
+      const entry = messageContent(raw);
+      entry.warnings.forEach((warning) => warnings.add(warning));
+      if (!entry.text.trim()) {
+        warnings.add("A visible message had no exportable text.");
+        continue;
+      }
       messages.push({
-        index: messages.length + 1,
+        index: expected,
         turnId: nodeId,
         messageId: raw.id || node?.id || null,
         role: raw.author.role,
         model: raw.metadata?.model_slug || raw.metadata?.model || null,
-        markdown: text,
-        text,
-        attachments: []
+        markdown: entry.text,
+        text: entry.text,
+        attachments: entry.attachments
       });
     }
-
     if (!messages.length) throw new Error("Conversation metadata did not contain exportable messages.");
-
-    const result = {
-      messages,
-      total: messages.length,
-      missing: 0,
-      source: "metadata"
-    };
+    const selectedIds = new Set(selected.flatMap(([id, node]) => [id, node?.message?.id, node?.id]).filter(Boolean));
+    const exportedIds = new Set(messages.flatMap((message) => [message.turnId, message.messageId]).filter(Boolean));
+    const visible = Array.from(document.querySelectorAll(TURN_SELECTOR));
+    let unmatchedVisible = 0;
+    for (const turn of visible) {
+      const id = turn.querySelector(MESSAGE_SELECTOR)?.dataset.messageId;
+      if (id && !selectedIds.has(id)) throw new Error("Metadata branch does not match the displayed conversation.");
+      if (id && !exportedIds.has(id)) unmatchedVisible++;
+    }
+    if (visible.length > expected) warnings.add("The page advertises more turn shells than the selected metadata path.");
+    if (unmatchedVisible) warnings.add("One or more mounted messages are absent from the exported path.");
+    const result = buildResult(messages, expected, Math.max(visible.length, messages.length + unmatchedVisible), warnings);
     if (includeTimestamps) applyTimestampsFromMetadata(result, metadata);
     return result;
   }
@@ -240,6 +247,7 @@
       const metadata = await fetchConversationMetadata(conversationId);
       applyTimestampsFromMetadata(result, metadata);
     } catch (_error) {
+      checkCancelled();
       // Timestamp enrichment is optional; the DOM export remains valid.
     }
   }
@@ -255,17 +263,21 @@
       sendProgress("Reading metadata", 0, 1);
       try {
         result = await collectFromMetadata(includeTimestamps);
-      } catch (_error) {
+      } catch (error) {
+        checkCancelled();
         result = await collectAll(true);
+        result.warnings = [...(result.warnings || []), "Metadata verification unavailable; DOM fallback used."];
       }
     } else {
       result = await collectAll(false);
     }
 
+    checkCancelled();
     if (includeTimestamps && result.timestampStatus !== "available") {
       sendProgress("Adding dates", result.messages.length, result.total);
       await addTimestamps(result);
     }
+    checkCancelled();
     return result;
   }
 

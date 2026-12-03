@@ -1,7 +1,25 @@
-# ChatGPT & Claude Conversation Exporter
+# AI Conversation Exporter
+
+**An independently maintained fork of [ChatGPT & Claude Conversation Exporter](https://github.com/maks-bond/chatgpt-conversation-exporter), originally created by [Maksym Bondarenko (@maks-bond)](https://github.com/maks-bond).** The original project and its six upstream commits provide the working foundation for this fork; the subsequent changes are repairs, reliability improvements, architectural refinement and a local conversation-transfer feature.
+
+## Acknowledgements and provenance
+
+Thank you to Maksym Bondarenko for creating and maintaining the original exporter, including its ChatGPT and Claude adapters, metadata and DOM extraction strategies, export formats, timestamp support and standalone console fallback. This project builds on his work rather than claiming its original authorship.
+
+- [Original repository](https://github.com/maks-bond/chatgpt-conversation-exporter)
+- [Original developer's GitHub profile](https://github.com/maks-bond)
+- [Upstream commit history](https://github.com/maks-bond/chatgpt-conversation-exporter/commits/main/)
+- [Upstream baseline (v1.4.0)](https://github.com/maks-bond/chatgpt-conversation-exporter/commit/318ffbfea8e62aafb7e7c69c1a8f20c7d839d9e6)
+- The upstream Claude-support commit also credits Claude Opus 5.5 as a co-author; acknowledgement to [Anthropic](https://www.anthropic.com/) for that recorded AI assistance.
+- Fork maintenance: [@thytabakman-jpg](https://github.com/thytabakman-jpg), with [ChatGPT](https://chatgpt.com/) assistance and the [Take-5](https://github.com/thytabakman-jpg/Take-5) improvement methodology. This does not imply certified native Take-5 execution.
+- Technical reference: Google's [Chrome Extensions documentation](https://developer.chrome.com/docs/extensions/) for Manifest V3 and browser APIs; ChatGPT by [OpenAI](https://openai.com/) and [Claude](https://claude.ai/) by Anthropic are supported platforms, not sponsors or endorsers of this fork.
+
+The upstream history, authorship and co-author attribution remain intact in Git. This fork is independently maintained and is not affiliated with or endorsed by the original developer, OpenAI, Anthropic or Google.
+
+**Licensing:** The upstream repository had no explicit software licence at the verified baseline or at this review. Attribution and GitHub's fork relationship do not constitute a general licence to modify or redistribute the software outside GitHub. No MIT licence or other licence grant is asserted by this fork; obtain permission or an applicable licence from the relevant rights holders before external redistribution.
 
 A local-only Chrome extension that exports the conversation currently open on
-`chatgpt.com` or `claude.ai`. It supports Markdown, JSON, plain text, per-message timestamps,
+`chatgpt.com` or `claude.ai`. It supports Markdown, JSON, plain text, a local transfer package, per-message timestamps,
 clipboard output, and DevTools console output.
 
 ## Install
@@ -9,17 +27,17 @@ clipboard output, and DevTools console output.
 1. Open `chrome://extensions` in Chrome.
 2. Enable **Developer mode**.
 3. Click **Load unpacked**.
-4. Select this `chatgpt-conversation-exporter` directory.
+4. Select the extracted repository directory containing `manifest.json`.
 5. Reload any ChatGPT tab that was already open.
 
 ## Use
 
 1. Open the ChatGPT conversation you want to export.
 2. Click the extension toolbar icon.
-3. Keep **Load every virtualized message** checked for a complete export.
+3. Keep **Load every virtualized message** checked to request the selected conversation path; review warnings.
 4. Keep **Include message dates when available** checked to enrich messages
    with their server creation times.
-5. Select Markdown, JSON, or plain text.
+5. Select Markdown, JSON, plain text, or Transfer package.
 6. Click **Download**. This is the recommended action for large conversations.
 
 For complete exports, the extension first reads ChatGPT's conversation metadata
@@ -32,8 +50,7 @@ keep the tab open and do not manually scroll until it finishes.
 
 On `claude.ai` the extension reads the conversation from Claude's own
 conversation API (the same one the web app uses, authenticated by your existing
-cookies). That returns every message on the branch you are viewing, with
-server timestamps, regardless of how much of the transcript is mounted. Only
+cookies). The exporter attempts to recover the selected branch and server timestamps without relying on mounted transcript rows; completeness is not guaranteed. Only
 visible text is exported: thinking, tool calls, and tool results are skipped;
 attached files appear as `[Attachment: name]`.
 
@@ -61,8 +78,7 @@ better Markdown preservation and diagnostics.
 - Headings, lists, quotes, code blocks, tables, links, and inline formatting in
   assistant responses
 - Turn IDs, message IDs, model names, and attachment labels in JSON
-- Message creation times formatted in `America/Los_Angeles`, including the
-  historical `PST`/`PDT` abbreviation and explicit UTC offset
+- Message creation times displayed in the browser's local time zone with explicit UTC offset; JSON also retains the legacy Pacific field
 - Image filenames/alt text, but not private or expiring image URLs
 
 It does not export account data, bootstrap scripts, cookies, access tokens,
@@ -75,10 +91,7 @@ authentication, the extension obtains a short-lived session token in memory for
 that request only. It is never logged, persisted, or included in the export.
 If metadata is unavailable, the extension falls back to the DOM export path.
 
-Markdown and text output use a timestamp such as
-`2026-06-19 10:34:22 PDT (UTC-07:00)`. Daylight-saving rules are applied for
-each message's date. JSON retains the canonical UTC `createdAt` value and adds
-the display-ready `createdAtPacific` value. Unavailable values remain `null`.
+Markdown and text display the browser's local time zone. JSON retains UTC `createdAt`, `createdAtLocal`, and the legacy `createdAtPacific`. Unavailable values remain `null`.
 
 ## Limitations
 
@@ -89,15 +102,12 @@ the display-ready `createdAtPacific` value. Unavailable values remain `null`.
 - Branch alternatives that are not selected in the visible conversation are
   not exported.
 - Generated widgets, canvases, and rich app results may degrade to visible text.
-- A turn that fails to hydrate is reported as missing; the extension does not
-  silently label an incomplete export as complete.
-- Closing the popup can interrupt the popup-side download workflow. Leave it
-  open until the progress finishes.
+- Known missing turns, unsupported content, attachment-only labels and uncertain DOM completeness are reported in all export formats. Selected-path validation cannot certify every rich result or server-side message.
+- Download opens a dedicated extension window. Keep that window and the conversation tab open until the save begins. Copy and Console still use the toolbar popup. If an export is very large, use Download and leave the dedicated window open until the file finishes saving.
 
 ## Privacy and security
 
-All parsing occurs locally in the current tab. There are no analytics, network
-requests, or external services.
+All parsing occurs locally in the current tab. There are no analytics or third-party services. Metadata requests are restricted to the current supported origin, reject redirects, and have a timeout.
 
 Do not share full ChatGPT page source. It can contain your email address, account
 identifiers, session tokens, access tokens, location data, and private chat text.
@@ -112,7 +122,7 @@ to invalidate the session before continuing.
   tabs only after they load.
 - **Incomplete text output:** Reload the extension in `chrome://extensions`,
   refresh the ChatGPT tab, and run the export with **Load every virtualized
-  message** checked. The success message should say `Metadata export`.
+  message** checked. Inspect the reported export source and warnings.
 - **Selector changes:** See `RUNNING_NOTES.md` for the selector strategy.
 
 Chrome extension structure follows the official Manifest V3 content-script and
@@ -120,3 +130,17 @@ downloads API documentation:
 
 - https://developer.chrome.com/docs/extensions/reference/manifest/content-scripts
 - https://developer.chrome.com/docs/extensions/reference/api/downloads
+
+## Regression tests
+
+Run `node tests/export.test.js` using Node.js 20 or newer from the repository root. The synthetic tests cover selected paths, missing data, whitespace, attachment notices, output formats, cancellation, and standalone ordering. They do not access any real conversation, account or network.
+
+### 1.6.0 architecture and safety
+
+Shared helpers own branch traversal, expected-count arithmetic and export warnings. Site adapters retain site-specific selectors, authentication and content rules. Credentialed requests are GET-only and restricted to known conversation endpoints on the current site; redirects are rejected. Export metadata retains the conversation path but not query parameters or fragments. Switching paths during an export discards its result. Windows reserved filenames are escaped. Claude warns about unsupported rich blocks; attachment bytes and intentionally excluded internal records remain outside the transcript. DOM fallback cannot certify a complete server transcript. Original formats and actions remain available.
+
+## Transfer to a new conversation
+
+Select **Transfer package (.md)** and download or copy. This preserves the same Markdown transcript and prefixes local instructions for Goal-based context recovery, consolidation and architecture. The transfer-format option adds no network request and does not invoke an AI service or upload the transcript; the normal extraction process may use the platform's existing authenticated session. Upload the package yourself to a new conversation and request a transfer prompt. Review warnings and retain the original Markdown/JSON export when archival fidelity matters. A transfer package is not a generated summary and does not guarantee that the destination AI can read an arbitrarily large file in a single context. For very large exports, review the document in sequential sections.
+
+Version 1.7.0 also rejects empty export results, preserves plain user prompts in the ChatGPT DOM fallback, detects changes in the discovered turn inventory, captures the title before extraction, and reuses timestamp formatters within an export.

@@ -47,8 +47,9 @@
   }
 
   const missing = turns.length - captured.size;
-  const warning = missing ? `\n\n> Warning: ${missing} turn(s) could not be loaded.` : "";
-  const body = Array.from(captured.values(), (message) =>
+  const warning = `\n\n> Warning: DOM-only export; server completeness is unverified.${missing ? ` ${missing} turn(s) could not be loaded.` : ""}`;
+  const ordered = turns.map((turn) => captured.get(turn.dataset.turnId)).filter(Boolean);
+  const body = ordered.map((message) =>
     `## ${message.role === "user" ? "You" : "ChatGPT"}\n\n${message.text}`
   ).join("\n\n---\n\n");
   const output = `# ChatGPT Conversation${warning}\n\n${body}\n`;
