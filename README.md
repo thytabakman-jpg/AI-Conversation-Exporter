@@ -162,3 +162,7 @@ Recoverable citation URLs and links from mounted message content are supplemente
 ### 1.10.0 single-action background downloads
 
 Download orchestration runs in a Manifest V3 service worker, independently of the toolbar popup. A hidden extension document creates and revokes local Blob URLs; it requires the browser's `offscreen` permission (Chrome/Edge 116+), not Windows administrator access. No new host permissions, external network destinations, persistent transcript storage or third-party dependencies are added. Keep the original conversation tab available while collecting. Browser save-location preferences still apply. Background status and cancellation are available by reopening the toolbar popup; a badge indicates activity, completion or failure. Ten runtime files are required. Earlier dedicated-window notes are historical. Native Take-5 certification and live-site qualification remain outstanding.
+
+### 1.10.1 compact popup
+
+The existing circular inline-SVG design now uses a 290 px minimum popup width (previously 340 px), an 82 px primary-action minimum height (previously 116 px), and tighter spacing. All controls, export behaviour and permissions remain unchanged. The ten runtime files remain in `extension/`.

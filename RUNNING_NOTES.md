@@ -249,3 +249,7 @@ The Claude optional visual sweep retains verified metadata when supplementary DO
 ## 1.10.0 single-action downloads
 
 GO: replace the visible download-window handoff with worker-owned per-tab jobs and scoped offscreen Blob creation. Distinct roles: popup controls; background coordinates job state, download API, cancellation and cleanup; offscreen owns Blob URLs. Preserve extraction, formats, clipboard/console, defaults and attribution. TWEAK: add narrowly scoped offscreen permission and Chrome 116 minimum; retain browser save-location preferences. NO-GO: data URL size limits, permanent visible windows, persistent transcript storage or third-party uploads. Browser shutdown or extension reload may interrupt an export. Native Take-5 and live-site qualification remain outstanding.
+
+## 1.10.1 compact interface
+
+GO: reduce popup width, main action height, emblem size and spacing, without removing controls or changing the SVG artwork, themes, accessibility labels, export code, or permissions. Version updated in manifest. The 61 existing synthetic checks remain applicable; live browser qualification and native Take-5 receipts remain outstanding.

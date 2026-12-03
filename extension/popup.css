@@ -1,6 +1,6 @@
 :root {
   color-scheme: light dark;
-  font: 14px/1.45 system-ui, sans-serif;
+  font: 13px/1.35 system-ui, sans-serif;
   --panel: #f7f7f8; --line: #b9bcc2; --ink: #24262a;
   --muted: #60646c; --hover: #eeeeef; --error: #a12626;
 }
@@ -9,38 +9,38 @@
     --muted: #b7b9be; --hover: #303236; --error: #ffa1a1; }
 }
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 340px; background: Canvas; color: CanvasText; }
-main { padding: 16px; max-width: 460px; margin: auto; }
+body { margin: 0; min-width: 290px; background: Canvas; color: CanvasText; }
+main { padding: 10px; max-width: 360px; margin: auto; }
 button, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .55; }
 button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid Highlight; outline-offset: 3px; }
-.primary { position: relative; width: 100%; display: flex; align-items: center; gap: 15px; text-align: left; min-height: 116px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); }
+.primary { position: relative; width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; min-height: 82px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); }
 .primary:not(:disabled):hover { background: var(--hover); border-color: var(--ink); }
-.emblem { width: 91px; height: 91px; flex: 0 0 91px; }
+.emblem { width: 62px; height: 62px; flex: 0 0 62px; }
 .glyph-node { fill: var(--panel); }
-.primary-label { border-left: 1px solid var(--line); padding-left: 14px; display: grid; gap: 5px; }
-.primary-label strong { font-size: 17px; line-height: 1.25; font-weight: 650; }
-.primary-label span { font-size: 12px; color: var(--muted); }
+.primary-label { border-left: 1px solid var(--line); padding-left: 10px; display: grid; gap: 3px; }
+.primary-label strong { font-size: 15px; line-height: 1.18; font-weight: 650; }
+.primary-label span { font-size: 11px; color: var(--muted); }
 .corners { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: .55; }
-.summary { margin: 9px 0 12px; color: var(--muted); font-size: 12px; text-align: center; }
+.summary { margin: 6px 0 8px; color: var(--muted); font-size: 12px; text-align: center; }
 details { border: 1px solid var(--line); border-radius: 8px; }
-summary { cursor: pointer; display: flex; align-items: center; justify-content: space-between; font-weight: 550; padding: 11px 12px; list-style: none; }
+summary { cursor: pointer; display: flex; align-items: center; justify-content: space-between; font-weight: 550; padding: 8px 9px; list-style: none; }
 summary::-webkit-details-marker { display: none; }
 summary svg { width: 16px; height: 16px; }
 details[open] summary svg { transform: rotate(180deg); }
-.advanced { display: grid; gap: 10px; padding: 12px; border-top: 1px solid var(--line); }
+.advanced { display: grid; gap: 8px; padding: 9px; border-top: 1px solid var(--line); }
 .advanced label:not(.check) { font-weight: 600; }
-select, .advanced button { width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); padding: 8px; }
+select, .advanced button { width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); padding: 6px; }
 .advanced button:not(:disabled):hover { background: var(--hover); }
 .check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
 .check input { margin-top: 3px; }
 .hint { margin: 0; font-size: 12px; color: var(--muted); }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .actions button { font-size: 12px; }
-progress { margin-top: 12px; width: 100%; }
-#status { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; margin: 10px 0 0; }
+progress { margin-top: 8px; width: 100%; }
+#status { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; margin: 6px 0 0; }
 #status:empty { display: none; }
 .link { border: 0; padding: 5px 0; background: none; text-decoration: underline; }
-.divider { width: 100%; height: 22px; margin-top: 12px; color: var(--muted); opacity: .7; }
+.divider { width: 100%; height: 16px; margin-top: 6px; color: var(--muted); opacity: .7; }
 footer { text-align: center; font-size: 11px; color: var(--muted); }
