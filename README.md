@@ -103,7 +103,7 @@ Markdown and text display the browser's local time zone. JSON retains UTC `creat
   not exported.
 - Generated widgets, canvases, and rich app results may degrade to visible text.
 - Known missing turns, unsupported content, attachment-only labels and uncertain DOM completeness are reported in all export formats. Selected-path validation cannot certify every rich result or server-side message.
-- Download opens a dedicated extension window. Keep that window and the conversation tab open until the save begins. Copy and Console still use the toolbar popup. If an export is very large, use Download and leave the dedicated window open until the file finishes saving.
+- Download starts a background job without opening a second extension window. Keep the original conversation tab open until collection finishes; the toolbar popup may be closed. Reopen it to see status or cancel. Chrome's own download settings determine whether it asks where to save. Copy and Console still use the toolbar popup.
 
 ## Privacy and security
 
@@ -133,7 +133,7 @@ downloads API documentation:
 
 ## Regression tests
 
-Run `node tests/export.test.js` using Node.js 20 or newer from the repository root. The synthetic tests cover selected paths, missing data, whitespace, attachment notices, output formats, cancellation, and standalone ordering. They do not access any real conversation, account or network. The suite now contains 55 checks, including privacy filtering, attachment payload exclusion, Unicode and large-transcript rendering, timestamp opt-out and concurrent/cancelled export recovery. These tests exercise synthetic JavaScript fixtures; passing them does not qualify Chrome extension messaging, popup downloads, clipboard permissions or either live site's current DOM/API.
+Run `node tests/export.test.js` using Node.js 20 or newer from the repository root. The synthetic tests cover selected paths, missing data, whitespace, attachment notices, output formats, cancellation, and standalone ordering. They do not access any real conversation, account or network. The suite now contains 61 checks, including privacy filtering, attachment payload exclusion, Unicode and large-transcript rendering, timestamp opt-out and concurrent/cancelled export recovery. These tests exercise synthetic JavaScript fixtures; passing them does not qualify Chrome extension messaging, popup downloads, clipboard permissions or either live site's current DOM/API.
 
 ### 1.6.0 architecture and safety
 
@@ -158,3 +158,7 @@ The seven runtime files now live in `extension/`; development notes, tests and t
 The primary Download conversation button exports standard Markdown with all messages requested and individual timestamps off. The expandable Other export options retains Transfer Markdown (with context-recovery instructions), plain text, JSON, timestamps, partial export, Copy to clipboard and Developer console. The light/dark interface uses native HTML/CSS and original circular inline SVG artwork; no assets or dependencies were added.
 
 Recoverable citation URLs and links from mounted message content are supplemented only when not already present in the transcript. Rendered substantive SVGs are reconstructed as inert, fenced source using an allowlist; no script, external asset, event handler or whole page is serialized. Visible source code in messages remains intact. The optional slower visual scan mounts older turns and merges only exact matching message IDs and roles. It cannot recover private frame internals, original interactive runtime/state, inaccessible files or all off-screen visual content. Do not assume a static SVG is an interactive visualization. Sandbox links may expire in a new chat. JSON keeps supplemental structured fields; Markdown and text include readable source blocks. Existing privacy protections and original credits remain.
+
+### 1.10.0 single-action background downloads
+
+Download orchestration runs in a Manifest V3 service worker, independently of the toolbar popup. A hidden extension document creates and revokes local Blob URLs; it requires the browser's `offscreen` permission (Chrome/Edge 116+), not Windows administrator access. No new host permissions, external network destinations, persistent transcript storage or third-party dependencies are added. Keep the original conversation tab available while collecting. Browser save-location preferences still apply. Background status and cancellation are available by reopening the toolbar popup; a badge indicates activity, completion or failure. Ten runtime files are required. Earlier dedicated-window notes are historical. Native Take-5 certification and live-site qualification remain outstanding.

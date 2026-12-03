@@ -368,7 +368,7 @@ async function runTests(source) {
     const controls=new Map();
     const element=id=>{if(!controls.has(id)) controls.set(id,{disabled: ["#download","#copy","#console"].includes(id),style:{},addEventListener(){}});return controls.get(id);};
     let release;const tabs={query:()=>new Promise(resolve=>{release=resolve;}),sendMessage:async()=>({turns:2,loaded:2,site:"ChatGPT"})};
-    const chrome={tabs,runtime:{onMessage:{addListener(){}}}};
+    const chrome={tabs,runtime:{onMessage:{addListener(){}},sendMessage:async()=>({ok:true})}};
     class EmptyParams {has(){return false;}}
     new Function("document","location","chrome","URLSearchParams",source["popup.js"])({querySelector:element},{search:""},chrome,EmptyParams);
     check(["#download","#copy","#console"].every(id=>element(id).disabled),"controls available before inspection");
@@ -439,18 +439,71 @@ async function runTests(source) {
   await test("Primary popup download uses compact defaults independently of advanced options", async () => {
     const nodes=new Map();const element=id=>{if(!nodes.has(id))nodes.set(id,{disabled:true,style:{},value:"json",checked:true,addEventListener(event,fn){this[event]=fn;}});return nodes.get(id);};
     let query;
-    class Params {constructor(x){if(typeof x==="object")query=x;}has(){return false;}toString(){return "synthetic";}}
-    const chrome={tabs:{query:async()=>[{id:1,url:"https://chatgpt.com/c/synthetic"}],sendMessage:async()=>({turns:1,loaded:1,site:"ChatGPT"})},runtime:{getURL:s=>s,onMessage:{addListener(){}}},windows:{create:async()=>{}}};
-    new Function("document","location","chrome","URLSearchParams","window",source["popup.js"])({querySelector:element},{search:""},chrome,Params,{close(){}});
+    const chrome={tabs:{query:async()=>[{id:1,url:"https://chatgpt.com/c/synthetic"}],sendMessage:async()=>({turns:1,loaded:1,site:"ChatGPT"})},runtime:{onMessage:{addListener(){}},sendMessage:async m=>{if(m.type==="export-job-start")query=m;return {ok:true};}}};
+    new Function("document","chrome",source["popup.js"])({querySelector:element},chrome);
     for(let i=0;i<20;i++)await Promise.resolve();
     await element("#download").click();
-    check(query?.format==="markdown" && query.loadAll==="true" && query.timestamps==="false" && query.recoverVisuals==="false","primary defaults changed");
+    check(query?.settings.format==="markdown" && query.settings.loadAll===true && query.settings.includeTimestamps===false && query.settings.recoverVisuals===false && query.tabId===1,"primary defaults changed");
   });
 
   await test("Claude visual scan failure retains verified metadata and warns", async () => {
     let count=0;
     const r=await loadAdapter("claude",claudeFixture(),{options:{recoverVisuals:true},document:{querySelectorAll:s=>{if(s.includes("transcript-row") && ++count>2)throw Error("synthetic scan failure");return [];}}});
     check(r.source==="metadata" && r.messages.length===2 && r.warnings.some(w=>w.includes("optional rendered visual scan")),"Claude scan failure discarded metadata");
+  });
+
+  function backgroundHarness(opts={}) {
+    let listener, open=false, request, downloads=[], released=[], closed=0, interval=0, clears=0, terminal="in_progress";
+    const event=()=>{const listeners=new Set();return {addListener:f=>listeners.add(f),removeListener:f=>listeners.delete(f),fire:m=>[...listeners].forEach(f=>f(m))};};
+    const changed=event(), erased=event();
+    const updates=[];
+    const url="https://chatgpt.com/c/synthetic";
+    const result={ok:true,content:"exact Unicode Ω",filename:"test.md",mime:"text/markdown;charset=utf-8",count:2,warnings:[]};
+    const chrome={runtime:{id:"test",getURL:s=>"chrome-extension://test/"+s,getContexts:async()=>open?[{}]:[],getPlatformInfo:async()=>{},onMessage:{addListener:f=>listener=f},sendMessage:async m=>{if(m.type==="export-job-update")updates.push(m.status);if(m.type==="export-blob-create"){request=m;return {ok:true,url:"blob:chrome-extension://test/abc"};}if(m.type==="export-blob-release")released.push(m.url);return {ok:true};}},
+      offscreen:{createDocument:async()=>{open=true;},closeDocument:async()=>{open=false;closed++;}},
+      action:{setBadgeText:async()=>{}},tabs:{get:async()=>({url:opts.url||url}),onRemoved:event(),sendMessage:async(_id,m)=>m.type==="chat-export-cancel"?{ok:true}:opts.collect?opts.collect(m):result},
+      downloads:{download:async m=>{downloads.push(m);return 42;},search:async()=>[{state:terminal}],onChanged:changed,onErased:erased,cancel:async()=>{terminal="interrupted";changed.fire({id:42,state:{current:terminal}});}}};
+    new Function("chrome","setInterval","clearInterval",source["background.js"])(chrome,()=>++interval,()=>{clears++;});
+    const send=(type,settings={format:"markdown",loadAll:true},sender={id:"test",url:"chrome-extension://test/popup.html"})=>{let value;listener({type,tabId:1,conversation:url,settings},sender,v=>value=v);return value;};
+    const tick=async()=>{for(let i=0;i<80;i++)await Promise.resolve();};
+    return {send,tick,updates,downloads,released,request:()=>request,closed:()=>closed,clears:()=>clears,finish:()=>{terminal="complete";changed.fire({id:42,state:{current:terminal}});}};
+  }
+  await test("Background download survives popup handoff without window or data URL",async()=>{
+    const h=backgroundHarness();check(h.send("export-job-start").ok,"start rejected");await h.tick();
+    check(h.downloads.length===1 && h.downloads[0].saveAs===false && h.downloads[0].url.startsWith("blob:") && h.request().content==="exact Unicode Ω","download payload or delivery changed");
+    check(h.send("export-job-status").status.state==="running" && !h.closed(),"premature blob cleanup");
+    h.finish();await h.tick();check(h.send("export-job-status").status.state==="complete" && h.released.length===1 && h.closed()===1 && h.clears()===1,"completion or cleanup failed");
+  });
+  await test("Background rejects untrusted sender, invalid format and duplicate start",async()=>{
+    let resolve;const h=backgroundHarness({collect:()=>new Promise(r=>resolve=r)});
+    check(!h.send("export-job-start",{format:"markdown"},{id:"test",tab:{id:1},url:"https://chatgpt.com/c/synthetic"}),"content page initiated download");
+    check(!h.send("export-job-start",{format:"invalid"}).ok,"invalid format accepted");
+    check(h.send("export-job-start").ok && !h.send("export-job-start").ok,"duplicate job accepted");
+    await h.tick();h.send("export-job-cancel");resolve({ok:true,content:"cancelled"});await h.tick();
+    check(h.downloads.length===0 && h.send("export-job-status").status.state==="cancelled","cancelled export saved");
+  });
+  await test("Background rejects changed conversation before collection",async()=>{
+    const h=backgroundHarness({url:"https://chatgpt.com/c/different"});h.send("export-job-start");await h.tick();
+    check(h.downloads.length===0 && h.send("export-job-status").status.state==="error","stale conversation downloaded");
+  });
+  await test("Background cancellation after download start cleans up blob",async()=>{
+    const h=backgroundHarness();h.send("export-job-start");await h.tick();h.send("export-job-cancel");await h.tick();
+    check(h.send("export-job-status").status.state==="cancelled" && h.closed()===1 && h.released.length===1,"download cancel cleanup failed");
+  });
+  await test("Background collection failure creates no file",async()=>{
+    const h=backgroundHarness({collect:async()=>({ok:false,error:"Synthetic failure"})});h.send("export-job-start");await h.tick();
+    check(h.send("export-job-status").status.message==="Synthetic failure" && !h.downloads.length && h.clears()===1,"failure lost");
+  });
+  await test("Offscreen creates exact Blob and revokes only its own URLs",async()=>{
+    let listener, blob;const revoked=[];
+    const chrome={runtime:{id:"test",onMessage:{addListener:f=>listener=f}}};
+    class FakeBlob{constructor(parts,opts){blob={parts,opts};}}
+    const URL={createObjectURL:()=>"blob:chrome-extension://test/one",revokeObjectURL:u=>revoked.push(u)};
+    new Function("chrome","Blob","URL",source["offscreen.js"])(chrome,FakeBlob,URL);
+    let reply;const send=(m,s={id:"test"})=>listener(m,s,v=>reply=v);
+    send({type:"export-blob-create",content:"data",mime:"text/plain"},{id:"test",tab:{id:1}});check(!blob,"page could create blob");
+    send({type:"export-blob-create",content:"exact Ω",mime:"text/plain"});check(reply.ok && blob.parts[0]==="exact Ω","blob bytes lost");
+    send({type:"export-blob-release",url:"blob:unknown"});send({type:"export-blob-release",url:"blob:chrome-extension://test/one"});check(revoked.join("")==="blob:chrome-extension://test/one","blob cleanup");
   });
   return results;
 }
@@ -460,7 +513,7 @@ if (typeof require !== "undefined" && require.main === module) {
   const fs = require("node:fs");
   const path = require("node:path");
   const root = path.join(__dirname, "..");
-  const sources = Object.fromEntries(["chatgpt.js", "claude.js", "shared.js", "standalone-console.js", "popup.js"].map(name => [name, fs.readFileSync(path.join(root, name === "standalone-console.js" ? name : "extension/" + name), "utf8")]));
+  const sources = Object.fromEntries(["chatgpt.js", "claude.js", "shared.js", "standalone-console.js", "popup.js", "background.js", "offscreen.js"].map(name => [name, fs.readFileSync(path.join(root, name === "standalone-console.js" ? name : "extension/" + name), "utf8")]));
   for (const source of Object.values(sources)) new Function(source);
   JSON.parse(fs.readFileSync(path.join(root, "extension", "manifest.json"), "utf8"));
   runTests(sources).then(names => { for (const name of names) console.log("PASS", name); console.log(names.length + " tests passed."); }).catch(error => { console.error(error); process.exitCode = 1; });

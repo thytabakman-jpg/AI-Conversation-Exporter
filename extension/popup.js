@@ -4,12 +4,10 @@ let activeTabId;
 let expectedConversation;
 let ready = false;
 let busy = false;
-const parameters = new URLSearchParams(location.search);
-const persistent = parameters.has("tabId");
-if (persistent) activeTabId = Number(parameters.get("tabId"));
+let backgroundJob = false;
 
 async function getActiveTab() {
-  const [tab] = persistent ? [await chrome.tabs.get(activeTabId)] : await chrome.tabs.query({ active: true, currentWindow: true });
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) throw new Error("No active browser tab was found.");
   activeTabId = tab.id;
   return tab;
@@ -40,8 +38,25 @@ function setStatus(message, error = false) {
   $("#status").style.color = error ? "var(--error)" : "";
 }
 
+function applyJobStatus(status) {
+  if (!status || status.conversation !== expectedConversation) return;
+  backgroundJob = status.state === "running";
+  setBusy(backgroundJob);
+  if (status.progress) {
+    $("#progress").max = Math.max(status.progress.total, 1);
+    $("#progress").value = status.progress.completed;
+  }
+  setStatus(status.message, status.state === "error");
+}
+function jobRequest(type, settings) {
+  return chrome.runtime.sendMessage({ type, tabId: activeTabId, conversation: expectedConversation, settings });
+}
 chrome.runtime.onMessage.addListener((message, sender) => {
-  if (message?.type !== "chat-export-progress" || sender.tab?.id !== activeTabId) return;
+  if (message?.type === "export-job-update" && message.tabId === activeTabId && !sender.tab) {
+    applyJobStatus(message.status);
+    return;
+  }
+  if (backgroundJob || message?.type !== "chat-export-progress" || sender.tab?.id !== activeTabId) return;
   $("#progress").max = Math.max(message.total, 1);
   $("#progress").value = message.completed;
   setStatus(`${message.phase}: ${message.completed}/${message.total} turns captured`);
@@ -52,14 +67,15 @@ async function run(action, useDefaults = false) {
   const settings = useDefaults ? { format: "markdown", loadAll: true, includeTimestamps: false, recoverVisuals: false } : {
     format: $("#format").value, loadAll: $("#loadAll").checked, includeTimestamps: $("#timestamps").checked, recoverVisuals: Boolean($("#recoverVisuals").checked)
   };
-  if (action === "download" && !persistent) {
+  if (action === "download") {
     setBusy(true);
+    $("#progress").value = 0;
+    setStatus("Starting background export…");
+    backgroundJob = true;
     try {
-      if (!activeTabId) await getActiveTab();
-      const query = new URLSearchParams({ tabId: String(activeTabId), conversation: expectedConversation, format: settings.format, loadAll: String(settings.loadAll), timestamps: String(settings.includeTimestamps), recoverVisuals: String(settings.recoverVisuals), action });
-      await chrome.windows.create({ url: chrome.runtime.getURL("popup.html?" + query), type: "popup", width: 440, height: 490 });
-      window.close();
-    } catch (error) { setStatus(error.message, true); setBusy(false); }
+      const response = await jobRequest("export-job-start", settings);
+      if (!response?.ok) throw new Error(response?.error || "Could not start download.");
+    } catch (error) { backgroundJob = false; setStatus(error.message, true); setBusy(false); }
     return;
   }
   setBusy(true);
@@ -74,14 +90,7 @@ async function run(action, useDefaults = false) {
     });
     if (!response?.ok) throw new Error(response?.error || "Export failed.");
 
-    if (action === "download") {
-      const url = URL.createObjectURL(new Blob([response.content], { type: response.mime }));
-      try {
-        await chrome.downloads.download({ url, filename: response.filename, saveAs: true });
-      } finally {
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
-      }
-    } else if (action === "copy") {
+    if (action === "copy") {
       await navigator.clipboard.writeText(response.content);
     }
 
@@ -106,7 +115,8 @@ $("#copy").addEventListener("click", () => run("copy"));
 $("#console").addEventListener("click", () => run("console"));
 $("#cancel").addEventListener("click", async () => {
   try {
-    await send({ type: "chat-export-cancel" });
+    const result = backgroundJob ? await jobRequest("export-job-cancel") : await send({ type: "chat-export-cancel" });
+    if (!result?.ok) throw new Error(result?.error || "Cancellation failed.");
     setStatus("Cancellation requested...");
   } catch (error) { setStatus(error.message, true); }
 });
@@ -118,7 +128,7 @@ $("#cancel").addEventListener("click", async () => {
       throw new Error("The active tab is not ChatGPT or Claude.");
     }
     const current = tab.url.split(/[?#]/, 1)[0];
-    expectedConversation = persistent ? parameters.get("conversation") : current;
+    expectedConversation = current;
     if (!expectedConversation || current !== expectedConversation) throw new Error("Conversation changed before export. Reopen the exporter and try again.");
     const info = await send({ type: "chat-export-inspect" });
     ready = true;
@@ -126,13 +136,8 @@ $("#cancel").addEventListener("click", async () => {
     $("#summary").textContent = info.turns
       ? `${info.site}: ${info.turns} messages found; ${info.loaded} currently loaded.`
       : "No conversation turns found on this page.";
-    if (persistent && parameters.get("action") === "download") {
-      $("#format").value = parameters.get("format");
-      $("#loadAll").checked = parameters.get("loadAll") === "true";
-      $("#timestamps").checked = parameters.get("timestamps") === "true";
-      $("#recoverVisuals").checked = parameters.get("recoverVisuals") === "true";
-      await run("download");
-    }
+    const job = await jobRequest("export-job-status");
+    if (job?.ok && job.status) applyJobStatus(job.status);
   } catch (error) {
     $("#summary").textContent = error.message;
     controls.forEach((control) => { control.disabled = true; });
