@@ -1,6 +1,22 @@
 # AI Conversation Exporter
 
-Based on [ChatGPT Conversation Exporter by maks-bond](https://github.com/maks-bond/chatgpt-conversation-exporter). Original history and attribution are preserved. No licence grant is asserted.
+**An independently maintained fork of [ChatGPT & Claude Conversation Exporter](https://github.com/maks-bond/chatgpt-conversation-exporter), originally created by [Maksym Bondarenko (@maks-bond)](https://github.com/maks-bond).** The original project and its six upstream commits provide the working foundation for this fork; the subsequent changes are repairs, reliability improvements, architectural refinement and a local conversation-transfer feature.
+
+## Acknowledgements and provenance
+
+Thank you to Maksym Bondarenko for creating and maintaining the original exporter, including its ChatGPT and Claude adapters, metadata and DOM extraction strategies, export formats, timestamp support and standalone console fallback. This project builds on his work rather than claiming its original authorship.
+
+- [Original repository](https://github.com/maks-bond/chatgpt-conversation-exporter)
+- [Original developer's GitHub profile](https://github.com/maks-bond)
+- [Upstream commit history](https://github.com/maks-bond/chatgpt-conversation-exporter/commits/main/)
+- [Upstream baseline (v1.4.0)](https://github.com/maks-bond/chatgpt-conversation-exporter/commit/318ffbfea8e62aafb7e7c69c1a8f20c7d839d9e6)
+- The upstream Claude-support commit also credits Claude Opus 5.5 as a co-author; acknowledgement to [Anthropic](https://www.anthropic.com/) for that recorded AI assistance.
+- Fork maintenance: [@thytabakman-jpg](https://github.com/thytabakman-jpg), with [ChatGPT](https://chatgpt.com/) assistance and the [Take-5](https://github.com/thytabakman-jpg/Take-5) improvement methodology. This does not imply certified native Take-5 execution.
+- Technical reference: Google's [Chrome Extensions documentation](https://developer.chrome.com/docs/extensions/) for Manifest V3 and browser APIs; ChatGPT by [OpenAI](https://openai.com/) and [Claude](https://claude.ai/) by Anthropic are supported platforms, not sponsors or endorsers of this fork.
+
+The upstream history, authorship and co-author attribution remain intact in Git. This fork is independently maintained and is not affiliated with or endorsed by the original developer, OpenAI, Anthropic or Google.
+
+**Licensing:** The upstream repository had no explicit software licence at the verified baseline or at this review. Attribution and GitHub's fork relationship do not constitute a general licence to modify or redistribute the software outside GitHub. No MIT licence or other licence grant is asserted by this fork; obtain permission or an applicable licence from the relevant rights holders before external redistribution.
 
 A local-only Chrome extension that exports the conversation currently open on
 `chatgpt.com` or `claude.ai`. It supports Markdown, JSON, plain text, a local transfer package, per-message timestamps,
@@ -11,7 +27,7 @@ clipboard output, and DevTools console output.
 1. Open `chrome://extensions` in Chrome.
 2. Enable **Developer mode**.
 3. Click **Load unpacked**.
-4. Select this `chatgpt-conversation-exporter` directory.
+4. Select the extracted repository directory containing `manifest.json`.
 5. Reload any ChatGPT tab that was already open.
 
 ## Use
@@ -34,8 +50,7 @@ keep the tab open and do not manually scroll until it finishes.
 
 On `claude.ai` the extension reads the conversation from Claude's own
 conversation API (the same one the web app uses, authenticated by your existing
-cookies). That returns every message on the branch you are viewing, with
-server timestamps, regardless of how much of the transcript is mounted. Only
+cookies). The exporter attempts to recover the selected branch and server timestamps without relying on mounted transcript rows; completeness is not guaranteed. Only
 visible text is exported: thinking, tool calls, and tool results are skipped;
 attached files appear as `[Attachment: name]`.
 
@@ -126,6 +141,6 @@ Shared helpers own branch traversal, expected-count arithmetic and export warnin
 
 ## Transfer to a new conversation
 
-Select **Transfer package (.md)** and download or copy. This preserves the same Markdown transcript and prefixes local instructions for Goal-based context recovery, consolidation and architecture. No AI request, account credential, or conversation upload is initiated by the exporter. Upload the package yourself to a new conversation and request a transfer prompt. Review warnings and retain the original Markdown/JSON export when archival fidelity matters. A transfer package is not a generated summary and does not guarantee that the destination AI can read an arbitrarily large file in a single context. For very large exports, review the document in sequential sections.
+Select **Transfer package (.md)** and download or copy. This preserves the same Markdown transcript and prefixes local instructions for Goal-based context recovery, consolidation and architecture. The transfer-format option adds no network request and does not invoke an AI service or upload the transcript; the normal extraction process may use the platform's existing authenticated session. Upload the package yourself to a new conversation and request a transfer prompt. Review warnings and retain the original Markdown/JSON export when archival fidelity matters. A transfer package is not a generated summary and does not guarantee that the destination AI can read an arbitrarily large file in a single context. For very large exports, review the document in sequential sections.
 
 Version 1.7.0 also rejects empty export results, preserves plain user prompts in the ChatGPT DOM fallback, detects changes in the discovered turn inventory, captures the title before extraction, and reuses timestamp formatters within an export.
