@@ -198,3 +198,34 @@ The platform adapters own site-specific acquisition and interpretation; shared o
 ## 1.7.0 improvement gate
 
 GO: optional transfer package (unchanged Markdown transcript with explicit evidence-processing instructions); shared timestamp formatter reuse; empty-result rejection; stable export title; DOM turn-inventory change warnings; whitespace preservation for plain user prompts. Original formats, actions, platforms and standalone fallback retained. No new dependencies, permissions, or files. Actual semantic analysis remains the receiving chat's responsibility. Native GOAL certification remains OPEN: archived main b6c9de7d82d0aa91e54faa91092fe38cf869b979 and integration 88724ffb2efc444d2525b4192553ee535af6d9aa differ from current main b816199f2757029dbc800391b0e9417385a0f78c and integration 7a56b81f2af2d136b6abdeed2529a11e794bcb28. Full verified reconstruction and configured execution were not completed. Live browser and long-message transport tests remain outstanding.
+
+
+## 1.7.0 regression qualification increment
+
+Baseline application: `64faafee1e6bd2afd7a7f05326b9c63491794617`. All 11 tracked files were retrieved. The original 27 synthetic checks passed; 12 additional checks passed against the unchanged application and were committed in [ca9f21e](https://github.com/thytabakman-jpg/AI-Conversation-Exporter/commit/ca9f21ef975e6afcc5b43793b305eca9c13ec147). A fresh read of that commit passed all 39 checks in an isolated JavaScript runtime. This is not live-browser qualification or certified native Take-5 execution. The application version remains 1.7.0 because the product implementation did not change.
+
+### File-level preflight and disposition
+
+| File | Responsibility and disposition |
+| --- | --- |
+| manifest.json | Declared permissions, origin coverage and content-script ordering; retain without new permissions. |
+| shared.js | Shared conversion, network policy, lifecycle and format rendering; OPEN: reject invalid format/action values before processing; test link privacy against legitimate link preservation. |
+| chatgpt.js | ChatGPT-specific extraction, branch selection, timestamps and hydration; retain platform boundary. OPEN: qualify streaming and branch switching on the live site. |
+| claude.js | Claude-specific extraction, branch selection and virtualization; OPEN: qualify mounted identity and detect changed/reindexed row inventories. |
+| popup.js | UI orchestration and output delivery; OPEN: verify original conversation identity across the dedicated download-window handoff and test large runtime-message delivery. |
+| popup.html | Controls, labels and accessibility; retain declarative structure. |
+| popup.css | Presentation; retain separate stylesheet and existing theme support. |
+| standalone-console.js | Independent installation-free fallback; retain independent executable. OPEN: check empty, changing and partially mounted conversations. |
+| tests/export.test.js | Synthetic regression evidence; GO for additive, independently executed test coverage without product changes. |
+| README.md | Installation, user guidance, provenance, licensing and limitations; retain as the public user-facing authority. |
+| RUNNING_NOTES.md | Technical history, qualification and open repair record; retain historical material and mark superseding records. |
+
+NO-GO for speculative physical merging of the adapters, popup assets or standalone script: each has a distinct responsibility or delivery boundary. No file retirement was justified. This is a host preflight disposition, not a native Architecture receipt.
+
+Two diagnostic probes were executed separately from the passing regression suite: an unknown format returns Markdown with a .txt filename and text/plain MIME; a Claude metadata path can return without warnings despite a synthetic mounted row with an unrelated turn key. The latter establishes the absence of mounted-key comparison in this fixture, not that live Claude keys necessarily equal API UUIDs. Both remain OPEN pending native validation and browser evidence; no failing probe was counted as a passing regression.
+
+### Remaining release gates
+
+- Browser: use synthetic or explicitly authorized non-sensitive conversations in both Chrome and Edge. Verify installation, all four formats and three actions, a long virtualized conversation, selected branch changes, timestamp opt-out, missing-content diagnostics, cancellation/retry, tab navigation, download-window handoff and large extension-message transport. Compare message count and sampled exact text against independently established expected values. Inspect network destinations without retaining cookies or tokens. Do not treat synthetic rendering tests as browser results.
+- Licence: upstream [repository metadata](https://api.github.com/repos/maks-bond/chatgpt-conversation-exporter) still reports no explicit licence and its main tree has no licence file. Preserve attribution and existing rights limitation. Obtain applicable permission from relevant rights holders before external redistribution. Do not create a substitute licence on their behalf.
+- Native Take-5: current main `b816199f2757029dbc800391b0e9417385a0f78c` and integration `7a56b81f2af2d136b6abdeed2529a11e794bcb28` were independently resolved. The available downloaded artifact 15104764333 contains older revisions; other listed runtime artifacts also do not establish these current revisions. Direct Git network access failed in the sandbox. Current source reconstruction and dual-revision bootstrap verification were not completed; the configured GOAL robust-MT prerequisite and Architecture provider execution therefore remain OPEN. No dependent product repair was published or certified. Resume with a byte-verified current reconstruction and native receipts.
