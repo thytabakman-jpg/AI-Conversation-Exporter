@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const { sleep, normalize, blocksToMarkdown, sendProgress, isCancelled, checkCancelled, fetchLocal, register } = globalThis.ChatExport;
+  const { sleep, blocksToMarkdown, sendProgress, isCancelled, checkCancelled, fetchLocal, register } = globalThis.ChatExport;
 
   const ROW_SELECTOR = '[data-testid="transcript-row"][data-index]';
   const USER_SELECTOR = '[data-testid="user-message"]';

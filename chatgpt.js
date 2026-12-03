@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const { sleep, normalize, blocksToMarkdown, toIsoTimestamp, sendProgress, isCancelled, checkCancelled, fetchLocal, register } = globalThis.ChatExport;
+  const { sleep, blocksToMarkdown, toIsoTimestamp, sendProgress, isCancelled, checkCancelled, fetchLocal, register } = globalThis.ChatExport;
 
   const TURN_SELECTOR = "#thread section[data-turn-id][data-turn]";
   const MESSAGE_SELECTOR = "[data-message-author-role]";
@@ -32,7 +32,7 @@
       role,
       model: message.dataset.messageModelSlug || null,
       markdown,
-      text: normalize(markdownRoot.innerText || markdownRoot.textContent || ""),
+      text: markdownRoot.innerText ?? markdownRoot.textContent ?? "",
       attachments
     };
   }
@@ -228,13 +228,17 @@
     }
     if (!messages.length) throw new Error("Conversation metadata did not contain exportable messages.");
     const selectedIds = new Set(selected.flatMap(([id, node]) => [id, node?.message?.id, node?.id]).filter(Boolean));
+    const exportedIds = new Set(messages.flatMap((message) => [message.turnId, message.messageId]).filter(Boolean));
     const visible = Array.from(document.querySelectorAll(TURN_SELECTOR));
+    let unmatchedVisible = 0;
     for (const turn of visible) {
       const id = turn.querySelector(MESSAGE_SELECTOR)?.dataset.messageId;
       if (id && !selectedIds.has(id)) throw new Error("Metadata branch does not match the displayed conversation.");
+      if (id && !exportedIds.has(id)) unmatchedVisible++;
     }
     if (visible.length > expected) warnings.add("The page advertises more turn shells than the selected metadata path.");
-    const total = Math.max(expected, visible.length);
+    if (unmatchedVisible) warnings.add("One or more mounted messages are absent from the exported path.");
+    const total = Math.max(expected, visible.length, messages.length + unmatchedVisible);
     const result = { messages, total, missing: Math.max(0, total - messages.length), warnings: [...warnings], source: "metadata" };
     if (includeTimestamps) applyTimestampsFromMetadata(result, metadata);
     return result;

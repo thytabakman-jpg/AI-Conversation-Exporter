@@ -88,7 +88,7 @@ Markdown and text display the browser's local time zone. JSON retains UTC `creat
   not exported.
 - Generated widgets, canvases, and rich app results may degrade to visible text.
 - Known missing turns, unsupported content, attachment-only labels and uncertain DOM completeness are reported in all export formats. Selected-path validation cannot certify every rich result or server-side message.
-- Download opens a dedicated extension window. Keep that window and the conversation tab open until the save begins. Copy and Console still use the toolbar popup.
+- Download opens a dedicated extension window. Keep that window and the conversation tab open until the save begins. Copy and Console still use the toolbar popup. If an export is very large, use Download and leave the dedicated window open until the file finishes saving.
 
 ## Privacy and security
 
@@ -115,3 +115,7 @@ downloads API documentation:
 
 - https://developer.chrome.com/docs/extensions/reference/manifest/content-scripts
 - https://developer.chrome.com/docs/extensions/reference/api/downloads
+
+## Regression tests
+
+Run `node tests/export.test.js` using Node.js 20 or newer from the repository root. The synthetic tests cover selected paths, missing data, whitespace, attachment notices, output formats, cancellation, and standalone ordering. They do not access any real conversation, account or network.

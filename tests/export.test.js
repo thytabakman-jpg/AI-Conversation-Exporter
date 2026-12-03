@@ -1,0 +1,169 @@
+/* Synthetic regression checks. No browser credentials or live network. */
+"use strict";
+
+async function runTests(source) {
+  const results = [];
+  function check(condition, detail) { if (!condition) throw Error(detail); }
+  async function test(name, fn) { await fn(); results.push(name); }
+  const response = (data) => ({ ok: true, json: async () => data });
+  const original = "  first line  \n\n\n  indented\t \n";
+  function raw(id, role, parts, type = "text", metadata = {}) {
+    return { id, author: { role }, content: { content_type: type, parts }, metadata };
+  }
+  function chatFixture() {
+    return { current_node: "b", mapping: {
+      root: { parent: null },
+      a: { parent: "root", message: raw("a", "user", [original]) },
+      b: { parent: "a", message: raw("b", "assistant", ["answer"]) },
+      alternative: { parent: "a", message: raw("alternative", "assistant", ["wrong branch"]) }
+    }};
+  }
+  function loadAdapter(name, data, overrides = {}) {
+    let adapter;
+    const global = { ChatExport: {
+      sleep: async () => {}, normalize: s => s.trim(), blocksToMarkdown: () => "",
+      toIsoTimestamp: () => null, sendProgress: () => {}, isCancelled: () => false,
+      checkCancelled: () => {}, fetchLocal: async () => response(data),
+      register: a => { adapter = a; }, ...overrides.helpers
+    }};
+    const location = { pathname: name === "chatgpt" ?
+      "/c/12345678-1234-1234-1234-123456789012" :
+      "/chat/12345678-1234-1234-1234-123456789012" };
+    const document = { querySelectorAll: () => [], querySelector: () => null,
+      cookie: "lastActiveOrg=synthetic", ...overrides.document };
+    new Function("globalThis", "location", "document", source[name + ".js"])(global, location, document);
+    return adapter.collect({ loadAll: true, includeTimestamps: false });
+  }
+  async function rejects(fn) { try { await fn(); } catch (_) { return; } throw Error("Expected rejection"); }
+  await test("ChatGPT selected path and exact metadata whitespace", async () => {
+    const r = await loadAdapter("chatgpt", chatFixture());
+    check(r.messages.length === 2 && r.messages[0].text === original && r.messages[1].text === "answer" && r.missing === 0, "branch or text changed");
+  });
+  await test("ChatGPT unsupported visible content is counted", async () => {
+    const f = chatFixture(); f.mapping.b.message.content.content_type = "unsupported";
+    const r = await loadAdapter("chatgpt", f);
+    check(r.missing === 1 && r.warnings.length > 0, "silent omission");
+  });
+  await test("ChatGPT attachment labels and warnings", async () => {
+    const f = chatFixture(); f.mapping.a.message.metadata.attachments = [{ name: "test.pdf" }];
+    const r = await loadAdapter("chatgpt", f);
+    check(r.messages[0].attachments[0] === "test.pdf" && r.warnings.length, "attachment lost");
+  });
+  await test("ChatGPT missing branch fails safely", async () => {
+    const f = chatFixture(); f.current_node = null;
+    await rejects(() => loadAdapter("chatgpt", f));
+  });
+  await test("ChatGPT cyclic branch fails safely", async () => {
+    const f = chatFixture(); f.mapping.a.parent = "b";
+    await rejects(() => loadAdapter("chatgpt", f));
+  });
+  await test("ChatGPT missing ancestor fails safely", async () => {
+    const f = chatFixture(); f.mapping.a.parent = "absent";
+    await rejects(() => loadAdapter("chatgpt", f));
+  });
+  await test("ChatGPT mounted message absent from export generates warning", async () => {
+    const f = chatFixture(); f.mapping.b.message.channel = "analysis";
+    const r = await loadAdapter("chatgpt", f, { document: { querySelectorAll: () => [
+      { querySelector: () => ({ dataset: { messageId: "b" } }) }
+    ] } });
+    check(r.missing === 1 && r.warnings.some(x => x.includes("mounted")), "mounted mismatch concealed");
+  });
+  function claudeFixture() {
+    return { current_leaf_message_uuid: "b", chat_messages: [
+      { uuid: "a", sender: "human", content: [{ type: "text", text: original }], parent_message_uuid: null },
+      { uuid: "b", sender: "assistant", text: "answer", parent_message_uuid: "a" },
+      { uuid: "alt", sender: "assistant", text: "wrong branch", parent_message_uuid: "a" }
+    ] };
+  }
+  function claudeLoad(f) {
+    return loadAdapter("claude", f, { helpers: {
+      fetchLocal: async p => response(p === "/api/organizations" ? [] : f)
+    }});
+  }
+  await test("Claude selected path and whitespace", async () => {
+    const r = await claudeLoad(claudeFixture());
+    check(r.messages.length === 2 && r.messages[0].text === original && r.messages[1].text === "answer", "Claude branch or whitespace");
+  });
+  await test("Claude missing leaf fails safely", async () => {
+    const f = claudeFixture(); delete f.current_leaf_message_uuid;
+    await rejects(() => claudeLoad(f));
+  });
+  await test("Claude missing text counted", async () => {
+    const f = claudeFixture(); delete f.chat_messages[1].text;
+    const r = await claudeLoad(f);
+    check(r.missing === 1 && r.warnings.length, "Claude omitted content not counted");
+  });
+  function sharedHarness(result, custom = {}) {
+    let listener, controller, network;
+    const global = {};
+    const chrome = { runtime: { sendMessage: async () => {}, onMessage: { addListener: fn => { listener = fn; } } } };
+    class FakeController { constructor() { this.signal = { aborted: false }; controller = this; } abort() { this.signal.aborted = true; } }
+    const signal = { timeout: ms => ({ timeout: ms }), any: signals => ({ signals }) };
+    class FakeURL { constructor(path, origin) { this.origin = path.startsWith("/\\") ? "https://other.example" : origin; this.href = origin + path; } }
+    new Function("globalThis", "chrome", "location", "AbortController", "AbortSignal", "URL", "fetch", source["shared.js"])(
+      global, chrome, { origin: "https://chatgpt.com", href: "https://chatgpt.com/c/synthetic" }, FakeController, signal, FakeURL,
+      async (url, options) => { network = { url, options }; return response({}); }
+    );
+    global.ChatExport.register({ name: "ChatGPT", assistantLabel: "ChatGPT", title: () => "Synthetic", inspect: () => ({}), collect: async () => result, ...custom });
+    return { global, network: () => network, controller: () => controller, call: request => new Promise(resolve => listener(request, {}, resolve)) };
+  }
+  function sample(source = "dom") { return { source, total: 2, missing: 1, warnings: ["Synthetic warning"], messages: [
+    { role: "user", markdown: original, text: original, createdAt: "2026-01-01T00:00:00Z" }
+  ] }; }
+  await test("Warnings appear in every output format", async () => {
+    for (const format of ["markdown", "text", "json"]) {
+      const h = sharedHarness(sample());
+      const r = await h.call({ type: "chat-export-run", format, includeTimestamps: true });
+      check(r.ok && r.content.includes("Synthetic warning") && r.content.includes("known turn") && r.content.includes("unverified"), "missing warning for " + format);
+      if (format === "json") {
+        const parsed = JSON.parse(r.content);
+        check(parsed.expectedTurns === 2 && parsed.missingTurns === 1 && parsed.messages[0].createdAtLocal && parsed.messages[0].createdAtPacific, "JSON fields");
+      }
+    }
+  });
+  await test("Metadata requests remain same-origin and reject redirects", async () => {
+    const h = sharedHarness(sample());
+    await h.global.ChatExport.fetchLocal("/backend-api/conversation/example");
+    check(h.network().url === "https://chatgpt.com/backend-api/conversation/example" && h.network().options.redirect === "error" && h.network().options.signal.timeout === 30000, "network options");
+    await rejects(() => h.global.ChatExport.fetchLocal("https://other.example/export"));
+    await rejects(() => h.global.ChatExport.fetchLocal("//other.example/export"));
+    await rejects(() => h.global.ChatExport.fetchLocal("/\\other.example/export"));
+  });
+  await test("Cancellation aborts the active controller and suppresses output", async () => {
+    let finish;
+    const h = sharedHarness(sample(), { collect: () => new Promise(resolve => { finish = resolve; }) });
+    const pending = h.call({ type: "chat-export-run", format: "json" });
+    await h.call({ type: "chat-export-cancel" });
+    check(h.controller().signal.aborted, "abort signal not set");
+    finish(sample());
+    const r = await pending;
+    check(!r.ok && r.error === "Export cancelled.", "cancelled export produced output");
+  });
+  await test("Standalone exporter restores chronological DOM order", async () => {
+    let firstLoaded = false, downloaded = "";
+    const makeTurn = (id, role, text, loaded) => ({
+      dataset: { turnId: id, turn: role },
+      querySelector: () => loaded() ? { dataset: { messageAuthorRole: role }, querySelector: () => null, querySelectorAll: () => [], innerText: text } : null,
+      scrollIntoView: () => { firstLoaded = true; }
+    });
+    const turns = [makeTurn("a", "user", "first", () => firstLoaded), makeTurn("b", "assistant", "second", () => true)];
+    const doc = { querySelectorAll: () => turns, querySelector: () => null, createElement: () => ({ click() {} }) };
+    const fakeURL = { createObjectURL: blob => { downloaded = blob.parts.join(""); return "blob:test"; }, revokeObjectURL() {} };
+    class FakeBlob { constructor(parts) { this.parts = parts; } }
+    const fn = new Function("document", "URL", "Blob", "setTimeout", "console", "return " + source["standalone-console.js"].slice(source["standalone-console.js"].indexOf("(async () =>")));
+    await fn(doc, fakeURL, FakeBlob, cb => cb(), { info() {} });
+    check(downloaded.indexOf("first") < downloaded.indexOf("second") && downloaded.includes("unverified"), "standalone ordering or warnings");
+  });
+  return results;
+}
+
+if (typeof module !== "undefined") module.exports = { runTests };
+if (typeof require !== "undefined" && require.main === module) {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const root = path.join(__dirname, "..");
+  const sources = Object.fromEntries(["chatgpt.js", "claude.js", "shared.js", "standalone-console.js", "popup.js"].map(name => [name, fs.readFileSync(path.join(root, name), "utf8")]));
+  for (const source of Object.values(sources)) new Function(source);
+  JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
+  runTests(sources).then(names => { for (const name of names) console.log("PASS", name); console.log(names.length + " tests passed."); }).catch(error => { console.error(error); process.exitCode = 1; });
+}
