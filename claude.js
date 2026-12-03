@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const { sleep, normalize, blocksToMarkdown, sendProgress, isCancelled, register } = globalThis.ChatExport;
+  const { sleep, normalize, blocksToMarkdown, sendProgress, isCancelled, checkCancelled, fetchLocal, register } = globalThis.ChatExport;
 
   const ROW_SELECTOR = '[data-testid="transcript-row"][data-index]';
   const USER_SELECTOR = '[data-testid="user-message"]';
@@ -26,8 +26,7 @@
   }
 
   async function getJson(path) {
-    const response = await fetch(new URL(path, location.origin).href, {
-      credentials: "include",
+    const response = await fetchLocal(path, {
       headers: { Accept: "application/json" }
     });
     if (!response.ok) throw new Error(`Claude request failed (${response.status}).`);
@@ -44,6 +43,7 @@
         if (organization?.uuid && !ids.includes(organization.uuid)) ids.push(organization.uuid);
       }
     } catch (_error) {
+      checkCancelled();
       // The cookie value alone may still be enough.
     }
     return ids;
@@ -60,6 +60,7 @@
           `${encodeURIComponent(id)}?tree=True&rendering_mode=messages&render_all_tools=true`
         );
       } catch (error) {
+        checkCancelled();
         lastError = error;
       }
     }
@@ -71,21 +72,17 @@
     const messages = Array.isArray(conversation?.chat_messages) ? conversation.chat_messages : [];
     const byId = new Map(messages.map((message) => [message.uuid, message]));
     const leaf = conversation?.current_leaf_message_uuid;
-    if (leaf && byId.has(leaf)) {
-      const path = [];
-      const seen = new Set();
-      let id = leaf;
-      while (id && byId.has(id) && !seen.has(id)) {
-        seen.add(id);
-        path.push(byId.get(id));
-        id = byId.get(id).parent_message_uuid;
-      }
-      return path.reverse();
+    if (!leaf || !byId.has(leaf)) throw new Error("Selected Claude branch could not be established.");
+    const path = [];
+    const seen = new Set();
+    let id = leaf;
+    while (id && id !== "00000000-0000-0000-0000-000000000000") {
+      if (!byId.has(id) || seen.has(id)) throw new Error("Claude conversation branch is broken or cyclic.");
+      seen.add(id);
+      path.push(byId.get(id));
+      id = byId.get(id).parent_message_uuid;
     }
-    return [...messages].sort((left, right) =>
-      (left.index ?? 0) - (right.index ?? 0) ||
-      String(left.created_at || "").localeCompare(String(right.created_at || ""))
-    );
+    return path.reverse();
   }
 
   // Only visible text blocks; thinking, tool calls and tool results are skipped.
@@ -94,8 +91,8 @@
     const texts = blocks
       .filter((block) => block?.type === "text" && typeof block.text === "string")
       .map((block) => block.text);
-    if (texts.length) return normalize(texts.join("\n\n"));
-    return typeof message?.text === "string" ? normalize(message.text) : "";
+    if (texts.length) return texts.join("\n\n");
+    return typeof message?.text === "string" ? message.text : "";
   }
 
   function attachmentNames(message) {
@@ -108,14 +105,19 @@
     if (!id) throw new Error("No Claude conversation ID was found on this page.");
     const conversation = await fetchConversation(id);
     const messages = [];
+    const warnings = new Set();
+    let expected = 0;
 
     for (const raw of selectedBranch(conversation)) {
       const role = raw?.sender === "human" ? "user" : raw?.sender === "assistant" ? "assistant" : null;
+      checkCancelled();
       if (!role) continue;
+      expected++;
       const attachments = attachmentNames(raw);
       const body = messageText(raw);
       const markdown = [...attachments.map((name) => `[Attachment: ${name}]`), body].filter(Boolean).join("\n\n");
-      if (!markdown) continue;
+      if (attachments.length) warnings.add("Attachment contents are not embedded; labels only.");
+      if (!markdown.trim()) { warnings.add("A message contained no exportable visible text."); continue; }
 
       messages.push({
         index: messages.length + 1,
@@ -131,7 +133,9 @@
     }
 
     if (!messages.length) throw new Error("Claude conversation data did not contain exportable messages.");
-    return { messages, total: messages.length, missing: 0, source: "metadata" };
+    const total = Math.max(expected, totalRows());
+    if (total > expected) warnings.add("The page advertises more rows than the selected metadata path.");
+    return { messages, total, missing: Math.max(0, total - messages.length), warnings: [...warnings], source: "metadata" };
   }
 
   // ---- DOM (virtualized transcript) ----
@@ -175,7 +179,7 @@
     } else if (assistant) {
       role = "assistant";
       const roots = assistant.querySelectorAll(ASSISTANT_TEXT_SELECTOR);
-      markdown = normalize(Array.from(roots, toMarkdown).filter(Boolean).join("\n\n"));
+      markdown = Array.from(roots, toMarkdown).filter(Boolean).join("\n\n");
     } else {
       return null;
     }
@@ -295,7 +299,10 @@
       try {
         return await collectFromMetadata();
       } catch (_error) {
-        // Fall back to scrolling the transcript.
+        checkCancelled();
+        const result = await collectFromDom(true);
+        result.warnings = ["Metadata verification unavailable; DOM fallback used."];
+        return result;
       }
     }
     return collectFromDom(loadAll);

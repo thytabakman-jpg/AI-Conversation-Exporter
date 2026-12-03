@@ -184,3 +184,7 @@ fixture of the supplied markup.
   confirm ordinary export still succeeds when the metadata request is blocked.
 - Confirm cancellation and missing-turn warnings.
 - Confirm no token-like strings or full-page fixture data exist in this folder.
+
+## 1.5.0 repair notes
+
+This section supersedes conflicting historical implementation notes above. Metadata extraction rejects ambiguous or broken selected paths rather than mixing all branches. Known missing and unsupported content is reported; DOM-only completeness is explicitly unverified. Metadata strings are preserved without whitespace normalization. Same-origin requests reject redirects and support cancellation/timeouts. Downloads open a dedicated extension window; timestamps display in the browser's local zone while retaining the legacy Pacific JSON field. The standalone fallback emits captured turns in original DOM order. Rich artifacts and attachment bytes remain out of scope; never commit real transcripts or session credentials. Synthetic tests do not certify live browser behaviour.

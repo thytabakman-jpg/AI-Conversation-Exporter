@@ -1,4 +1,6 @@
-# ChatGPT & Claude Conversation Exporter
+# AI Conversation Exporter
+
+Based on [ChatGPT Conversation Exporter by maks-bond](https://github.com/maks-bond/chatgpt-conversation-exporter). Original history and attribution are preserved. No licence grant is asserted.
 
 A local-only Chrome extension that exports the conversation currently open on
 `chatgpt.com` or `claude.ai`. It supports Markdown, JSON, plain text, per-message timestamps,
@@ -16,7 +18,7 @@ clipboard output, and DevTools console output.
 
 1. Open the ChatGPT conversation you want to export.
 2. Click the extension toolbar icon.
-3. Keep **Load every virtualized message** checked for a complete export.
+3. Keep **Load every virtualized message** checked to request the selected conversation path; review warnings.
 4. Keep **Include message dates when available** checked to enrich messages
    with their server creation times.
 5. Select Markdown, JSON, or plain text.
@@ -61,8 +63,7 @@ better Markdown preservation and diagnostics.
 - Headings, lists, quotes, code blocks, tables, links, and inline formatting in
   assistant responses
 - Turn IDs, message IDs, model names, and attachment labels in JSON
-- Message creation times formatted in `America/Los_Angeles`, including the
-  historical `PST`/`PDT` abbreviation and explicit UTC offset
+- Message creation times displayed in the browser's local time zone with explicit UTC offset; JSON also retains the legacy Pacific field
 - Image filenames/alt text, but not private or expiring image URLs
 
 It does not export account data, bootstrap scripts, cookies, access tokens,
@@ -75,10 +76,7 @@ authentication, the extension obtains a short-lived session token in memory for
 that request only. It is never logged, persisted, or included in the export.
 If metadata is unavailable, the extension falls back to the DOM export path.
 
-Markdown and text output use a timestamp such as
-`2026-06-19 10:34:22 PDT (UTC-07:00)`. Daylight-saving rules are applied for
-each message's date. JSON retains the canonical UTC `createdAt` value and adds
-the display-ready `createdAtPacific` value. Unavailable values remain `null`.
+Markdown and text display the browser's local time zone. JSON retains UTC `createdAt`, `createdAtLocal`, and the legacy `createdAtPacific`. Unavailable values remain `null`.
 
 ## Limitations
 
@@ -89,15 +87,12 @@ the display-ready `createdAtPacific` value. Unavailable values remain `null`.
 - Branch alternatives that are not selected in the visible conversation are
   not exported.
 - Generated widgets, canvases, and rich app results may degrade to visible text.
-- A turn that fails to hydrate is reported as missing; the extension does not
-  silently label an incomplete export as complete.
-- Closing the popup can interrupt the popup-side download workflow. Leave it
-  open until the progress finishes.
+- Known missing turns, unsupported content, attachment-only labels and uncertain DOM completeness are reported in all export formats. Selected-path validation cannot certify every rich result or server-side message.
+- Download opens a dedicated extension window. Keep that window and the conversation tab open until the save begins. Copy and Console still use the toolbar popup.
 
 ## Privacy and security
 
-All parsing occurs locally in the current tab. There are no analytics, network
-requests, or external services.
+All parsing occurs locally in the current tab. There are no analytics or third-party services. Metadata requests are restricted to the current supported origin, reject redirects, and have a timeout.
 
 Do not share full ChatGPT page source. It can contain your email address, account
 identifiers, session tokens, access tokens, location data, and private chat text.
@@ -112,7 +107,7 @@ to invalidate the session before continuing.
   tabs only after they load.
 - **Incomplete text output:** Reload the extension in `chrome://extensions`,
   refresh the ChatGPT tab, and run the export with **Load every virtualized
-  message** checked. The success message should say `Metadata export`.
+  message** checked. Inspect the reported export source and warnings.
 - **Selector changes:** See `RUNNING_NOTES.md` for the selector strategy.
 
 Chrome extension structure follows the official Manifest V3 content-script and

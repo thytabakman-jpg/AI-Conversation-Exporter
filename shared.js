@@ -8,6 +8,20 @@
   const INLINE_TAGS = new Set(["a", "b", "br", "code", "del", "em", "i", "img", "kbd", "mark", "s", "strong", "sub", "sup", "u"]);
   let cancelled = false;
   let running = false;
+  let controller = null;
+  function checkCancelled() {
+    if (cancelled) throw new Error("Export cancelled.");
+  }
+  async function fetchLocal(path, options = {}) {
+    checkCancelled();
+    const allowed = new Set(["https://chatgpt.com", "https://chat.openai.com", "https://claude.ai"]);
+    if (!allowed.has(location.origin) || !path.startsWith("/") || path.startsWith("//")) throw new Error("Refused non-local conversation request.");
+    const url = new URL(path, location.origin);
+    if (url.origin !== location.origin) throw new Error("Refused cross-origin request.");
+    const timeout = AbortSignal.timeout(30000);
+    const signal = controller ? AbortSignal.any([controller.signal, timeout]) : timeout;
+    return fetch(url.href, { ...options, credentials: "include", redirect: "error", signal });
+  }
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -47,7 +61,7 @@
         const clone = item.cloneNode(true);
         clone.querySelectorAll(":scope > ul, :scope > ol").forEach((child) => child.remove());
         const marker = ordered ? `${start + index}.` : "-";
-        let line = `${"  ".repeat(depth)}${marker} ${normalize(blocksToMarkdown(clone))}`;
+        let line = `${"  ".repeat(depth)}${marker} ${blocksToMarkdown(clone)}`;
         for (const child of nested) line += `\n${listToMarkdown(child, depth + 1)}`;
         return line;
       })
@@ -73,12 +87,16 @@
     if (tag === "p") return normalize(inlineMarkdown(element));
     if (tag === "ul" || tag === "ol") return listToMarkdown(element);
     if (tag === "blockquote") {
-      return normalize(blocksToMarkdown(element)).split("\n").map((line) => `> ${line}`).join("\n");
+      return blocksToMarkdown(element).split("\n").map((line) => `> ${line}`).join("\n");
     }
     if (tag === "pre") {
       const code = element.querySelector("code") || element;
       const language = Array.from(code.classList).find((name) => name.startsWith("language-"))?.slice(9) || "";
-      return `\`\`\`${language}\n${(code.textContent || "").replace(/\n$/, "")}\n\`\`\``;
+      const body = code.textContent || "";
+      let longest = 2;
+      for (const match of body.matchAll(/`+/g)) longest = Math.max(longest, match[0].length);
+      const fence = "`".repeat(longest + 1);
+      return `${fence}${language}\n${body}${body.endsWith("\n") ? "" : "\n"}${fence}`;
     }
     if (tag === "table") return tableToMarkdown(element);
     if (tag === "hr") return "---";
@@ -108,7 +126,7 @@
       }
     }
     flush();
-    return normalize(parts.filter(Boolean).join("\n\n"));
+    return parts.filter(Boolean).join("\n\n");
   }
 
   function toIsoTimestamp(value) {
@@ -123,12 +141,12 @@
     return Number.isNaN(date.getTime()) ? null : date.toISOString();
   }
 
-  function formatPacificTimestamp(isoTimestamp) {
+  function formatTimestamp(isoTimestamp, timeZone = PACIFIC_TIME_ZONE) {
     const date = new Date(isoTimestamp);
     if (Number.isNaN(date.getTime())) return null;
     const dateTimeParts = Object.fromEntries(
       new Intl.DateTimeFormat("en-CA", {
-        timeZone: PACIFIC_TIME_ZONE,
+        timeZone,
         year: "numeric",
         month: "2-digit",
         day: "2-digit",
@@ -139,11 +157,11 @@
       }).formatToParts(date).map((part) => [part.type, part.value])
     );
     const abbreviation = new Intl.DateTimeFormat("en-US", {
-      timeZone: PACIFIC_TIME_ZONE,
+      timeZone,
       timeZoneName: "short"
-    }).formatToParts(date).find((part) => part.type === "timeZoneName")?.value || "PT";
+    }).formatToParts(date).find((part) => part.type === "timeZoneName")?.value || timeZone;
     const offset = new Intl.DateTimeFormat("en-US", {
-      timeZone: PACIFIC_TIME_ZONE,
+      timeZone,
       timeZoneName: "longOffset"
     }).formatToParts(date).find((part) => part.type === "timeZoneName")?.value
       .replace("GMT", "UTC") || "UTC";
@@ -160,10 +178,12 @@
       if (!includeTimestamps) {
         message.createdAt = null;
         message.createdAtPacific = null;
+        message.createdAtLocal = null;
         continue;
       }
       message.createdAt = toIsoTimestamp(message.createdAt);
-      message.createdAtPacific = message.createdAt ? formatPacificTimestamp(message.createdAt) : null;
+      message.createdAtPacific = message.createdAt ? formatTimestamp(message.createdAt) : null;
+      message.createdAtLocal = message.createdAt ? formatTimestamp(message.createdAt, Intl.DateTimeFormat().resolvedOptions().timeZone) : null;
       if (message.createdAtPacific) result.timestamps += 1;
     }
   }
@@ -179,6 +199,11 @@
   function render(adapter, result, format) {
     const title = adapter.title();
     const exportedAt = new Date().toISOString();
+    const warnings = [...(result.warnings || [])];
+    if (result.missing) warnings.unshift(`${result.missing} known turn(s) could not be exported.`);
+    if (result.source === "dom") warnings.push("DOM export: only discovered turns can be counted; server completeness is unverified.");
+    const status = warnings.length ? "unverified" : "selected-path-checked";
+    const warningText = warnings.map((warning) => `Warning: ${warning}`).join("\n");
     if (format === "json") {
       return JSON.stringify({
         title,
@@ -186,19 +211,22 @@
         exportedAt,
         source: result.source || "unknown",
         missingTurns: result.missing,
+        expectedTurns: result.total,
+        verification: status,
+        warnings,
         messages: result.messages
       }, null, 2);
     }
     if (format === "text") {
-      return result.messages.map((message) => {
-        const timestamp = message.createdAtPacific ? ` [${message.createdAtPacific}]` : "";
+      return (warningText ? `${warningText}\n\n` : "") + result.messages.map((message) => {
+        const timestamp = message.createdAtLocal ? ` [${message.createdAtLocal}]` : "";
         return `${message.role === "user" ? "USER" : "ASSISTANT"}${timestamp}:\n${message.text || message.markdown}`;
       }).join("\n\n---\n\n");
     }
     const header = `# ${title}\n\nExported: ${exportedAt}\n\nSource: ${location.href}`;
-    const warning = result.missing ? `\n\n> Warning: ${result.missing} turn(s) could not be loaded.` : "";
+    const warning = warnings.map((item) => `\n\n> Warning: ${item}`).join("");
     const body = result.messages.map((message) => {
-      const timestamp = message.createdAtPacific ? `\n\n*${message.createdAtPacific}*` : "";
+      const timestamp = message.createdAtLocal ? `\n\n*${message.createdAtLocal}*` : "";
       return `## ${message.role === "user" ? "You" : adapter.assistantLabel}${timestamp}\n\n${message.markdown}`;
     }).join("\n\n---\n\n");
     return `${header}${warning}\n\n${body}\n`;
@@ -213,6 +241,7 @@
       }
       if (request?.type === "chat-export-cancel") {
         cancelled = true;
+        controller?.abort();
         sendResponse({ ok: true });
         return false;
       }
@@ -224,12 +253,14 @@
 
       running = true;
       cancelled = false;
+      controller = new AbortController();
       (async () => {
         try {
           const result = await adapter.collect({
             loadAll: request.loadAll,
             includeTimestamps: request.includeTimestamps
           });
+          checkCancelled();
           finalizeTimestamps(result, request.includeTimestamps);
           const content = render(adapter, result, request.format);
           if (request.action === "console") {
@@ -244,6 +275,7 @@
             content,
             count: result.messages.length,
             missing: result.missing,
+            warnings: [...(result.warnings || []), ...(result.source === "dom" ? ["Server completeness is unverified."] : [])],
             timestampsRequested: Boolean(request.includeTimestamps),
             timestamps: result.timestamps || 0,
             source: result.source || "unknown",
@@ -252,9 +284,10 @@
             mime: mimes[request.format] || mimes.text
           });
         } catch (error) {
-          sendResponse({ ok: false, error: error.message });
+          sendResponse({ ok: false, error: cancelled ? "Export cancelled." : error.message });
         } finally {
           running = false;
+          controller = null;
         }
       })();
       return true;
@@ -268,6 +301,8 @@
     blocksToMarkdown,
     toIsoTimestamp,
     sendProgress,
+    fetchLocal,
+    checkCancelled,
     isCancelled: () => cancelled,
     register
   };
