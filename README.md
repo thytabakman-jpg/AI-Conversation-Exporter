@@ -27,7 +27,7 @@ clipboard output, and DevTools console output.
 1. Open `chrome://extensions` in Chrome.
 2. Enable **Developer mode**.
 3. Click **Load unpacked**.
-4. Select the extracted repository directory containing `manifest.json`.
+4. Select the `extension` directory inside the extracted repository (the folder containing `manifest.json`). Do not select the repository root or the ZIP itself.
 5. Reload any ChatGPT or Claude tab that was already open.
 
 ## Use
@@ -133,7 +133,7 @@ downloads API documentation:
 
 ## Regression tests
 
-Run `node tests/export.test.js` using Node.js 20 or newer from the repository root. The synthetic tests cover selected paths, missing data, whitespace, attachment notices, output formats, cancellation, and standalone ordering. They do not access any real conversation, account or network. The suite now contains 44 checks, including privacy filtering, attachment payload exclusion, Unicode and large-transcript rendering, timestamp opt-out and concurrent/cancelled export recovery. These tests exercise synthetic JavaScript fixtures; passing them does not qualify Chrome extension messaging, popup downloads, clipboard permissions or either live site's current DOM/API.
+Run `node tests/export.test.js` using Node.js 20 or newer from the repository root. The synthetic tests cover selected paths, missing data, whitespace, attachment notices, output formats, cancellation, and standalone ordering. They do not access any real conversation, account or network. The suite now contains 48 checks, including privacy filtering, attachment payload exclusion, Unicode and large-transcript rendering, timestamp opt-out and concurrent/cancelled export recovery. These tests exercise synthetic JavaScript fixtures; passing them does not qualify Chrome extension messaging, popup downloads, clipboard permissions or either live site's current DOM/API.
 
 ### 1.6.0 architecture and safety
 
@@ -148,3 +148,7 @@ Version 1.7.0 also rejects empty export results, preserves plain user prompts in
 ### 1.7.1 reliability repairs
 
 The exporter rejects unsupported format/action values and checks the original conversation before extraction, including across the dedicated download-window handoff. Controls remain disabled until tab inspection finishes. Claude DOM exports retain the highest discovered row count and report size changes; the standalone fallback refuses empty downloads. No permissions, supported formats, attribution or platform support were removed. Live Chrome and Edge qualification remains outstanding.
+
+### 1.8.0 packaging and performance
+
+The seven runtime files now live in `extension/`; development notes, tests and the standalone fallback remain separate at the repository root. Load only the extension folder in Chrome or Edge. The ChatGPT exporter reuses successful metadata within a single export, avoids fetching the same metadata again when it contains no timestamps, and scans mounted nodes rather than every empty turn shell during scrolling. Claude attempts the saved organization before listing alternatives. These changes retain the original full-export path and optional timestamp retry after failed metadata retrieval. If the metadata route is unavailable, scrolling can still be slow: virtualized messages must actually mount. Live elapsed-time improvement is not yet measured. No new permissions or external services.

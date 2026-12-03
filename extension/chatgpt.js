@@ -61,6 +61,18 @@
     const scrollRoot = document.querySelector(SCROLL_SELECTOR);
     const originalTop = scrollRoot?.scrollTop || 0;
     const messages = new Map();
+    const positions = new Map(turns.map((turn, index) => [turn, index + 1]));
+
+    // During scrolling, inspect only mounted message nodes, not every empty shell.
+    const captureMounted = () => {
+      const mounted = document.querySelectorAll(`${TURN_SELECTOR} ${MESSAGE_SELECTOR}`);
+      for (const node of mounted) {
+        const turn = node.closest(TURN_SELECTOR);
+        if (!positions.has(turn) || messages.has(turn.dataset.turnId)) continue;
+        const message = extractMessage(turn);
+        if (message) messages.set(message.turnId, { ...message, index: positions.get(turn) });
+      }
+    };
 
     const captureLoaded = (refresh = false) => {
       for (const [index, turn] of turns.entries()) {
@@ -80,7 +92,7 @@
             turn.scrollIntoView({ block: "center", behavior: "instant" });
             const message = await waitForMessage(turn);
             if (message) messages.set(message.turnId, { ...message, index: index + 1 });
-            captureLoaded();
+            captureMounted();
           }
           sendProgress("Loading", messages.size, turns.length);
         }
@@ -186,11 +198,11 @@
     result.timestampStatus = found ? "available" : "unavailable";
   }
 
-  async function collectFromMetadata(includeTimestamps) {
+  async function collectFromMetadata(includeTimestamps, readMetadata) {
     const conversationId = conversationIdFromUrl();
     if (!conversationId) throw new Error("No conversation ID was found in the current URL.");
 
-    const metadata = await fetchConversationMetadata(conversationId);
+    const metadata = await readMetadata(conversationId);
     const messages = [];
     const warnings = new Set();
     let expected = 0;
@@ -238,13 +250,13 @@
     return result;
   }
 
-  async function addTimestamps(result) {
+  async function addTimestamps(result, readMetadata) {
     for (const message of result.messages) message.createdAt = null;
     const conversationId = conversationIdFromUrl();
     if (!conversationId) return;
 
     try {
-      const metadata = await fetchConversationMetadata(conversationId);
+      const metadata = await readMetadata(conversationId);
       applyTimestampsFromMetadata(result, metadata);
     } catch (_error) {
       checkCancelled();
@@ -259,12 +271,24 @@
 
   async function collect({ loadAll, includeTimestamps }) {
     let result;
+    // Keep successful metadata only within this export; a failed request can still
+    // be retried once during optional timestamp enrichment as before.
+    let cachedMetadata;
+    let cachedId;
+    const readMetadata = async (id) => {
+      if (cachedId === id) return cachedMetadata;
+      const metadata = await fetchConversationMetadata(id);
+      cachedId = id;
+      cachedMetadata = metadata;
+      return metadata;
+    };
     if (loadAll) {
       sendProgress("Reading metadata", 0, 1);
       try {
-        result = await collectFromMetadata(includeTimestamps);
+        result = await collectFromMetadata(includeTimestamps, readMetadata);
       } catch (error) {
         checkCancelled();
+        sendProgress("Metadata unavailable; loading page turns", 0, inspect().turns);
         result = await collectAll(true);
         result.warnings = [...(result.warnings || []), "Metadata verification unavailable; DOM fallback used."];
       }
@@ -273,9 +297,9 @@
     }
 
     checkCancelled();
-    if (includeTimestamps && result.timestampStatus !== "available") {
+    if (includeTimestamps && result.source !== "metadata" && result.timestampStatus !== "available") {
       sendProgress("Adding dates", result.messages.length, result.total);
-      await addTimestamps(result);
+      await addTimestamps(result, readMetadata);
     }
     checkCancelled();
     return result;

@@ -33,27 +33,35 @@
     return response.json();
   }
 
-  async function organizationIds() {
-    const ids = [];
+  async function* organizationIds() {
+    const seen = new Set();
     const lastActive = document.cookie.match(/(?:^|;\s*)lastActiveOrg=([^;]+)/)?.[1];
-    if (lastActive) ids.push(decodeURIComponent(lastActive));
+    if (lastActive) {
+      let id;
+      try { id = decodeURIComponent(lastActive); } catch (_error) { /* Try the organization list instead. */ }
+      if (id) {
+        seen.add(id);
+        yield id;
+      }
+    }
     try {
       const organizations = await getJson("/api/organizations");
       for (const organization of Array.isArray(organizations) ? organizations : []) {
-        if (organization?.uuid && !ids.includes(organization.uuid)) ids.push(organization.uuid);
+        if (organization?.uuid && !seen.has(organization.uuid)) {
+          seen.add(organization.uuid);
+          yield organization.uuid;
+        }
       }
     } catch (_error) {
       checkCancelled();
-      // The cookie value alone may still be enough.
+      // The saved organization may already have been attempted.
     }
-    return ids;
   }
 
   async function fetchConversation(id) {
-    const organizations = await organizationIds();
-    if (!organizations.length) throw new Error("No Claude organization was found for this session.");
     let lastError;
-    for (const organization of organizations) {
+    // Try the saved organization first; enumerate others only when needed.
+    for await (const organization of organizationIds()) {
       try {
         return await getJson(
           `/api/organizations/${encodeURIComponent(organization)}/chat_conversations/` +
@@ -64,7 +72,7 @@
         lastError = error;
       }
     }
-    throw lastError;
+    throw lastError || new Error("No Claude organization was found for this session.");
   }
 
   // Follow the branch the user is viewing: walk parents from the current leaf.
@@ -301,6 +309,7 @@
         return await collectFromMetadata();
       } catch (_error) {
         checkCancelled();
+        sendProgress("Metadata unavailable; loading page rows", 0, totalRows());
         const result = await collectFromDom(true);
         result.warnings = [...result.warnings, "Metadata verification unavailable; DOM fallback used."];
         return result;

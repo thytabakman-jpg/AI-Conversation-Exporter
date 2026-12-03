@@ -376,6 +376,34 @@ async function runTests(source) {
     for(let i=0;i<20;i++)await Promise.resolve();
     check(["#download","#copy","#console"].every(id=>!element(id).disabled),"controls failed to enable");
   });
+
+  await test("ChatGPT successful metadata without dates is not fetched twice", async () => {
+    let reads=0;
+    const r=await loadAdapter("chatgpt",chatFixture(),{options:{includeTimestamps:true},helpers:{fetchLocal:async()=>{reads++;return response(chatFixture());}}});
+    check(reads===1 && r.messages.length===2 && r.source==="metadata","redundant metadata request or lost output");
+  });
+  await test("Claude tries the saved organization before enumeration", async () => {
+    const paths=[];
+    const r=await loadAdapter("claude",claudeFixture(),{helpers:{fetchLocal:async p=>{paths.push(p);return response(claudeFixture());}}});
+    check(r.messages.length===2 && paths.length===1 && paths[0].includes("/synthetic/chat_conversations/"),"organization list fetched unnecessarily");
+  });
+  await test("Claude discovers alternate organizations when saved one fails", async () => {
+    const paths=[];
+    const r=await loadAdapter("claude",claudeFixture(),{helpers:{fetchLocal:async p=>{paths.push(p);if(p.includes("/synthetic/chat_conversations/"))return {ok:false,status:403};return response(p==="/api/organizations"?[{uuid:"synthetic"},{uuid:"alternate"}]:claudeFixture());}}});
+    check(r.messages.length===2 && paths.length===3 && paths[1]==="/api/organizations" && paths[2].includes("/alternate/"),"organization fallback lost");
+  });
+  await test("ChatGPT DOM intermediate scanning captures mounted neighbors without repeated empty-shell queries", async () => {
+    const count=120;let loaded=new Set([0]);let queries=0;
+    const turns=Array.from({length:count},(_,i)=>{
+      const root={innerText:"turn "+i,querySelector:()=>null};
+      const message={dataset:{messageAuthorRole:"user",messageId:String(i)},querySelector:()=>root,querySelectorAll:()=>[],closest:()=>turn};
+      const turn={dataset:{turnId:String(i),turn:"user"},getAttribute:()=>null,querySelector:()=>{queries++;return loaded.has(i)?message:null;},scrollIntoView:()=>{loaded=new Set([i,...(i+1<count?[i+1]:[])]);}};
+      turn.mounted=message;return turn;
+    });
+    const r=await loadAdapter("chatgpt",null,{helpers:{fetchLocal:async()=>{throw Error("offline");}},document:{querySelectorAll:s=>s.includes("[data-message-author-role]")?turns.filter((_,i)=>loaded.has(i)).map(t=>t.mounted):turns}});
+    check(r.messages.length===count && r.messages.every((m,i)=>m.text==="turn "+i) && r.missing===0,"virtualized transcript lost or reordered");
+    check(queries<count*5,"empty shells repeatedly scanned: "+queries);
+  });
   return results;
 }
 
@@ -384,8 +412,8 @@ if (typeof require !== "undefined" && require.main === module) {
   const fs = require("node:fs");
   const path = require("node:path");
   const root = path.join(__dirname, "..");
-  const sources = Object.fromEntries(["chatgpt.js", "claude.js", "shared.js", "standalone-console.js", "popup.js"].map(name => [name, fs.readFileSync(path.join(root, name), "utf8")]));
+  const sources = Object.fromEntries(["chatgpt.js", "claude.js", "shared.js", "standalone-console.js", "popup.js"].map(name => [name, fs.readFileSync(path.join(root, name === "standalone-console.js" ? name : "extension/" + name), "utf8")]));
   for (const source of Object.values(sources)) new Function(source);
-  JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
+  JSON.parse(fs.readFileSync(path.join(root, "extension", "manifest.json"), "utf8"));
   runTests(sources).then(names => { for (const name of names) console.log("PASS", name); console.log(names.length + " tests passed."); }).catch(error => { console.error(error); process.exitCode = 1; });
 }
