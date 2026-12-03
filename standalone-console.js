@@ -46,6 +46,7 @@
     if (scrollRoot) scrollRoot.scrollTo({ top: originalTop, behavior: "instant" });
   }
 
+  if (!captured.size) throw new Error("No exportable messages were captured. Reload the conversation and try again.");
   const missing = turns.length - captured.size;
   const warning = `\n\n> Warning: DOM-only export; server completeness is unverified.${missing ? ` ${missing} turn(s) could not be loaded.` : ""}`;
   const ordered = turns.map((turn) => captured.get(turn.dataset.turnId)).filter(Boolean);

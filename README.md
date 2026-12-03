@@ -28,11 +28,11 @@ clipboard output, and DevTools console output.
 2. Enable **Developer mode**.
 3. Click **Load unpacked**.
 4. Select the extracted repository directory containing `manifest.json`.
-5. Reload any ChatGPT tab that was already open.
+5. Reload any ChatGPT or Claude tab that was already open.
 
 ## Use
 
-1. Open the ChatGPT conversation you want to export.
+1. Open the ChatGPT or Claude conversation you want to export.
 2. Click the extension toolbar icon.
 3. Keep **Load every virtualized message** checked to request the selected conversation path; review warnings.
 4. Keep **Include message dates when available** checked to enrich messages
@@ -133,7 +133,7 @@ downloads API documentation:
 
 ## Regression tests
 
-Run `node tests/export.test.js` using Node.js 20 or newer from the repository root. The synthetic tests cover selected paths, missing data, whitespace, attachment notices, output formats, cancellation, and standalone ordering. They do not access any real conversation, account or network. The suite now contains 39 checks, including privacy filtering, attachment payload exclusion, Unicode and large-transcript rendering, timestamp opt-out and concurrent/cancelled export recovery. These tests exercise synthetic JavaScript fixtures; passing them does not qualify Chrome extension messaging, popup downloads, clipboard permissions or either live site's current DOM/API.
+Run `node tests/export.test.js` using Node.js 20 or newer from the repository root. The synthetic tests cover selected paths, missing data, whitespace, attachment notices, output formats, cancellation, and standalone ordering. They do not access any real conversation, account or network. The suite now contains 44 checks, including privacy filtering, attachment payload exclusion, Unicode and large-transcript rendering, timestamp opt-out and concurrent/cancelled export recovery. These tests exercise synthetic JavaScript fixtures; passing them does not qualify Chrome extension messaging, popup downloads, clipboard permissions or either live site's current DOM/API.
 
 ### 1.6.0 architecture and safety
 
@@ -144,3 +144,7 @@ Shared helpers own branch traversal, expected-count arithmetic and export warnin
 Select **Transfer package (.md)** and download or copy. This preserves the same Markdown transcript and prefixes local instructions for Goal-based context recovery, consolidation and architecture. The transfer-format option adds no network request and does not invoke an AI service or upload the transcript; the normal extraction process may use the platform's existing authenticated session. Upload the package yourself to a new conversation and request a transfer prompt. Review warnings and retain the original Markdown/JSON export when archival fidelity matters. A transfer package is not a generated summary and does not guarantee that the destination AI can read an arbitrarily large file in a single context. For very large exports, review the document in sequential sections.
 
 Version 1.7.0 also rejects empty export results, preserves plain user prompts in the ChatGPT DOM fallback, detects changes in the discovered turn inventory, captures the title before extraction, and reuses timestamp formatters within an export.
+
+### 1.7.1 reliability repairs
+
+The exporter rejects unsupported format/action values and checks the original conversation before extraction, including across the dedicated download-window handoff. Controls remain disabled until tab inspection finishes. Claude DOM exports retain the highest discovered row count and report size changes; the standalone fallback refuses empty downloads. No permissions, supported formats, attribution or platform support were removed. Live Chrome and Edge qualification remains outstanding.

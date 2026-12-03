@@ -302,6 +302,15 @@
         return false;
       }
       if (request?.type !== "chat-export-run") return false;
+      if (!["markdown", "json", "text", "transfer"].includes(request.format) ||
+          (request.action !== undefined && !["download", "copy", "console"].includes(request.action))) {
+        sendResponse({ ok: false, error: "Unsupported export format or action." });
+        return false;
+      }
+      if (request.expectedConversation !== undefined && request.expectedConversation !== conversationKey()) {
+        sendResponse({ ok: false, error: "Conversation changed before export. Reopen the exporter and try again." });
+        return false;
+      }
       if (running) {
         sendResponse({ ok: false, error: "An export is already running in this tab." });
         return false;

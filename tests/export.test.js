@@ -335,6 +335,47 @@ async function runTests(source) {
     await h.global.ChatExport.fetchLocal("/api/organizations/org/chat_conversations/id?tree=True&rendering_mode=messages&render_all_tools=true");
     check(h.network().url.startsWith("https://claude.ai/") && h.network().options.method==="GET" && h.network().options.redirect==="error","Claude endpoint policy changed");
   });
+
+  await test("Unsupported format and action are rejected before collection", async () => {
+    let calls=0; const h=sharedHarness(sample(),{collect:async()=>{calls++;return sample();}});
+    for (const request of [{format:"unknown"},{format:"json",action:"unknown"}]) {
+      const r=await h.call({type:"chat-export-run",...request});
+      check(!r.ok && r.error.includes("Unsupported"),"unsupported request accepted");
+    }
+    check(calls===0,"invalid request collected private data");
+  });
+  await test("Stale conversation handoff is rejected before collection", async () => {
+    let calls=0;const h=sharedHarness(sample(),{collect:async()=>{calls++;return sample();}});
+    const r=await h.call({type:"chat-export-run",format:"json",action:"download",expectedConversation:"https://chatgpt.com/c/old"});
+    check(!r.ok && calls===0 && r.error.includes("changed before export"),"stale conversation exported");
+    const ok=await h.call({type:"chat-export-run",format:"json",action:"download",expectedConversation:"https://chatgpt.com/c/synthetic"});
+    check(ok.ok && calls===1,"valid handoff refused");
+  });
+  await test("Claude DOM preserves a disappearing advertised row count", async () => {
+    let sizes=0;
+    const row={dataset:{index:"0"},querySelector:s=>s.includes("user-message")?{cloneNode:()=>({querySelectorAll:()=>[]})}:null,querySelectorAll:()=>[]};
+    const r=await loadAdapter("claude",null,{options:{loadAll:false},helpers:{blocksToMarkdown:()=>"visible"},document:{querySelector:()=>null,scrollingElement:{scrollTop:0},querySelectorAll:s=>s.includes("transcript-row")?[row]:s.includes("aria-setsize")?[{getAttribute:()=>++sizes===1?"8":"2"}]:[]}});
+    check(r.total===8 && r.missing===7 && r.messages.length===1,"known rows lost from accounting");
+  });
+  await test("Standalone rejects empty capture instead of downloading an empty file", async () => {
+    const turn={dataset:{turnId:"a",turn:"user"},querySelector:()=>null,scrollIntoView(){}};
+    const doc={querySelectorAll:()=>[turn],querySelector:()=>null,createElement:()=>{throw Error("unexpected download");}};
+    const fn=new Function("document","URL","Blob","setTimeout","console","return "+source["standalone-console.js"].slice(source["standalone-console.js"].indexOf("(async () =>")));
+    let caught;try{await fn(doc,{},class{},cb=>cb(),{info(){}});}catch(e){caught=e;}
+    check(caught?.message.includes("No exportable messages"),"empty standalone output was not refused");
+  });
+  await test("Popup controls remain unavailable until inspection succeeds", async () => {
+    const controls=new Map();
+    const element=id=>{if(!controls.has(id)) controls.set(id,{disabled: ["#download","#copy","#console"].includes(id),style:{},addEventListener(){}});return controls.get(id);};
+    let release;const tabs={query:()=>new Promise(resolve=>{release=resolve;}),sendMessage:async()=>({turns:2,loaded:2,site:"ChatGPT"})};
+    const chrome={tabs,runtime:{onMessage:{addListener(){}}}};
+    class EmptyParams {has(){return false;}}
+    new Function("document","location","chrome","URLSearchParams",source["popup.js"])({querySelector:element},{search:""},chrome,EmptyParams);
+    check(["#download","#copy","#console"].every(id=>element(id).disabled),"controls available before inspection");
+    release([{id:1,url:"https://chatgpt.com/c/synthetic"}]);
+    for(let i=0;i<20;i++)await Promise.resolve();
+    check(["#download","#copy","#console"].every(id=>!element(id).disabled),"controls failed to enable");
+  });
   return results;
 }
 

@@ -1,6 +1,9 @@
 const $ = (selector) => document.querySelector(selector);
 const controls = [$("#download"), $("#copy"), $("#console")];
 let activeTabId;
+let expectedConversation;
+let ready = false;
+let busy = false;
 const parameters = new URLSearchParams(location.search);
 const persistent = parameters.has("tabId");
 if (persistent) activeTabId = Number(parameters.get("tabId"));
@@ -21,8 +24,9 @@ async function send(message) {
   }
 }
 
-function setBusy(busy) {
-  controls.forEach((control) => { control.disabled = busy; });
+function setBusy(value) {
+  busy = value;
+  controls.forEach((control) => { control.disabled = busy || !ready; });
   $("#format").disabled = busy;
   $("#loadAll").disabled = busy;
   $("#timestamps").disabled = busy;
@@ -43,13 +47,15 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 });
 
 async function run(action) {
+  if (!ready || busy) return;
   if (action === "download" && !persistent) {
+    setBusy(true);
     try {
       if (!activeTabId) await getActiveTab();
-      const query = new URLSearchParams({ tabId: String(activeTabId), format: $("#format").value, loadAll: String($("#loadAll").checked), timestamps: String($("#timestamps").checked), action });
+      const query = new URLSearchParams({ tabId: String(activeTabId), conversation: expectedConversation, format: $("#format").value, loadAll: String($("#loadAll").checked), timestamps: String($("#timestamps").checked), action });
       await chrome.windows.create({ url: chrome.runtime.getURL("popup.html?" + query), type: "popup", width: 440, height: 490 });
       window.close();
-    } catch (error) { setStatus(error.message, true); }
+    } catch (error) { setStatus(error.message, true); setBusy(false); }
     return;
   }
   setBusy(true);
@@ -59,6 +65,7 @@ async function run(action) {
     const response = await send({
       type: "chat-export-run",
       action,
+      expectedConversation,
       format: $("#format").value,
       loadAll: $("#loadAll").checked,
       includeTimestamps: $("#timestamps").checked
@@ -107,7 +114,12 @@ $("#cancel").addEventListener("click", async () => {
     if (!/^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai)\//.test(tab.url || "")) {
       throw new Error("The active tab is not ChatGPT or Claude.");
     }
+    const current = tab.url.split(/[?#]/, 1)[0];
+    expectedConversation = persistent ? parameters.get("conversation") : current;
+    if (!expectedConversation || current !== expectedConversation) throw new Error("Conversation changed before export. Reopen the exporter and try again.");
     const info = await send({ type: "chat-export-inspect" });
+    ready = true;
+    setBusy(false);
     $("#summary").textContent = info.turns
       ? `${info.site}: ${info.turns} messages found; ${info.loaded} currently loaded.`
       : "No conversation turns found on this page.";

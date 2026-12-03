@@ -225,8 +225,11 @@
     const root = scrollRoot();
     const originalTop = root.scrollTop;
     const captured = new Map();
+    let highestTotal = totalRows();
+    const warnings = [];
 
     const capture = () => {
+      highestTotal = Math.max(highestTotal, totalRows());
       for (const row of renderedRows()) {
         const message = extractRow(row);
         if (message) captured.set(message.index, message);
@@ -252,6 +255,8 @@
         }
 
         captured.clear();
+        highestTotal = totalRows();
+        const initialTotal = highestTotal;
         let stuck = 0;
         while (true) {
           checkCancelled();
@@ -271,18 +276,13 @@
           }
         }
         capture();
+        if (highestTotal !== initialTotal || totalRows() !== initialTotal) warnings.push("The advertised Claude transcript size changed during export. Retry when the conversation is stable.");
       }
     } finally {
       root.scrollTop = originalTop;
     }
 
-    const total = totalRows();
-    return {
-      messages: Array.from(captured.values()).sort((a, b) => a.index - b.index),
-      total,
-      missing: Math.max(0, total - captured.size),
-      source: "dom"
-    };
+    return buildResult(Array.from(captured.values()).sort((a, b) => a.index - b.index), highestTotal, totalRows(), warnings, "dom");
   }
 
   function inspect() {
@@ -302,7 +302,7 @@
       } catch (_error) {
         checkCancelled();
         const result = await collectFromDom(true);
-        result.warnings = ["Metadata verification unavailable; DOM fallback used."];
+        result.warnings = [...result.warnings, "Metadata verification unavailable; DOM fallback used."];
         return result;
       }
     }
