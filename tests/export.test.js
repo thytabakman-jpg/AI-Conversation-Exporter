@@ -446,6 +446,12 @@ async function runTests(source) {
     await element("#download").click();
     check(query?.format==="markdown" && query.loadAll==="true" && query.timestamps==="false" && query.recoverVisuals==="false","primary defaults changed");
   });
+
+  await test("Claude visual scan failure retains verified metadata and warns", async () => {
+    let count=0;
+    const r=await loadAdapter("claude",claudeFixture(),{options:{recoverVisuals:true},document:{querySelectorAll:s=>{if(s.includes("transcript-row") && ++count>2)throw Error("synthetic scan failure");return [];}}});
+    check(r.source==="metadata" && r.messages.length===2 && r.warnings.some(w=>w.includes("optional rendered visual scan")),"Claude scan failure discarded metadata");
+  });
   return results;
 }
 

@@ -319,11 +319,18 @@
     return raw && raw !== "Claude" ? raw : "Claude Conversation";
   }
 
-  async function collect({ loadAll }) {
+  async function collect({ loadAll, recoverVisuals }) {
     if (loadAll) {
       sendProgress("Reading conversation", 0, 1);
       try {
-        return await collectFromMetadata();
+        const result = await collectFromMetadata();
+        if (recoverVisuals) {
+          try {
+            sendProgress("Recovering older rendered visuals", 0, totalRows());
+            mergeRecoveredVisuals(result, await collectFromDom(true));
+          } catch (_error) { checkCancelled(); result.warnings.push("The optional rendered visual scan could not finish."); }
+        }
+        return result;
       } catch (_error) {
         checkCancelled();
         sendProgress("Metadata unavailable; loading page rows", 0, totalRows());

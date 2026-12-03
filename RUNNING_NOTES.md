@@ -243,3 +243,5 @@ GO: move the seven browser runtime files into `extension/`, preserving all remai
 ## 1.9.0 interface and recovery maintenance
 
 GO: approved ornate monochrome circular download emblem, standard Markdown default, no default timestamps, collapsed advanced controls; supplement explicit citation URLs and rendered static SVG from selected messages, optionally scan older mounted turns with exact ID/role matching. Preserve original transfer format, clipboard, console, cancellation, permissions and seven-file runtime boundary. NO-GO: serializing live scripts, frames, page source or arbitrary hidden metadata to claim interactive fidelity. Recoverable visual source remains evidence; full live interactive execution is not certified. Native Take-5 and live-platform testing remain outstanding.
+
+The Claude optional visual sweep retains verified metadata when supplementary DOM recovery fails; a warning is emitted. The source-fence length calculation avoids spreading large arrays onto the call stack.

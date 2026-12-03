@@ -88,7 +88,8 @@
   }
 
   function fencedSource(language, value) {
-    const longest = Math.max(2, ...Array.from(value.matchAll(/`+/g), m => m[0].length));
+    let longest = 2;
+    for (const match of value.matchAll(/`+/g)) longest = Math.max(longest, match[0].length);
     const fence = "`".repeat(longest + 1);
     return fence + language + "\n" + value + (value.endsWith("\n") ? "" : "\n") + fence;
   }

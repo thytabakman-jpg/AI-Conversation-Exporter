@@ -133,7 +133,7 @@ downloads API documentation:
 
 ## Regression tests
 
-Run `node tests/export.test.js` using Node.js 20 or newer from the repository root. The synthetic tests cover selected paths, missing data, whitespace, attachment notices, output formats, cancellation, and standalone ordering. They do not access any real conversation, account or network. The suite now contains 54 checks, including privacy filtering, attachment payload exclusion, Unicode and large-transcript rendering, timestamp opt-out and concurrent/cancelled export recovery. These tests exercise synthetic JavaScript fixtures; passing them does not qualify Chrome extension messaging, popup downloads, clipboard permissions or either live site's current DOM/API.
+Run `node tests/export.test.js` using Node.js 20 or newer from the repository root. The synthetic tests cover selected paths, missing data, whitespace, attachment notices, output formats, cancellation, and standalone ordering. They do not access any real conversation, account or network. The suite now contains 55 checks, including privacy filtering, attachment payload exclusion, Unicode and large-transcript rendering, timestamp opt-out and concurrent/cancelled export recovery. These tests exercise synthetic JavaScript fixtures; passing them does not qualify Chrome extension messaging, popup downloads, clipboard permissions or either live site's current DOM/API.
 
 ### 1.6.0 architecture and safety
 

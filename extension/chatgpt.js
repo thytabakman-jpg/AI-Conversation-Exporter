@@ -310,8 +310,10 @@
 
     checkCancelled();
     if (loadAll && recoverVisuals && result.source === "metadata") {
-      sendProgress("Recovering older rendered visuals", 0, inspect().turns);
-      try { mergeRecoveredVisuals(result, await collectAll(true)); }
+      try {
+        sendProgress("Recovering older rendered visuals", 0, inspect().turns);
+        mergeRecoveredVisuals(result, await collectAll(true));
+      }
       catch (_error) { checkCancelled(); result.warnings.push("The optional rendered visual scan could not finish."); }
     }
     if (includeTimestamps && result.source !== "metadata" && result.timestampStatus !== "available") {
