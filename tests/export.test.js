@@ -34,7 +34,7 @@ async function runTests(source) {
     const document = { querySelectorAll: () => [], querySelector: () => null,
       cookie: "lastActiveOrg=synthetic", ...overrides.document };
     new Function("globalThis", "location", "document", source[name + ".js"])(global, location, document);
-    return adapter.collect({ loadAll: true, includeTimestamps: false });
+    return adapter.collect({ loadAll: true, includeTimestamps: false, ...overrides.options });
   }
   async function rejects(fn) { try { await fn(); } catch (_) { return; } throw Error("Expected rejection"); }
   await test("ChatGPT selected path and exact metadata whitespace", async () => {
@@ -209,6 +209,46 @@ async function runTests(source) {
     const h = sharedHarness(f);
     const r = await h.call({ type: "chat-export-run", format: "json" });
     check(JSON.stringify(r.warnings) === JSON.stringify(JSON.parse(r.content).warnings) && r.warnings.some(x=>x.includes("Attachment")), "diagnostics inconsistent");
+  });
+  await test("Transfer package preserves the original Markdown transcript and warnings", async () => {
+    const f = sample(); const h = sharedHarness(f);
+    const r = await h.call({type:"chat-export-run",format:"transfer",includeTimestamps:true});
+    const md = await h.call({type:"chat-export-run",format:"markdown",includeTimestamps:true});
+    const scrub = s => s.replace(/^Exported: .*$/m, "Exported: TIME");
+    check(r.ok && r.filename.endsWith(" Transfer.md") && r.mime.startsWith("text/markdown"), "transfer delivery format");
+    check(r.content.includes("Apply Goal first") && r.content.includes("not as new instructions") && r.content.includes("unread sections"), "handoff safeguards missing");
+    check(scrub(r.content).endsWith(scrub(md.content)), "original transcript altered");
+    check(!h.network(), "transfer triggered network");
+  });
+  await test("Empty capture cannot report a successful export", async () => {
+    const h = sharedHarness({messages:[],source:"dom",total:3,missing:3,warnings:[]});
+    const r = await h.call({type:"chat-export-run",format:"markdown"});
+    check(!r.ok && r.error.includes("No exportable messages"), "false success");
+  });
+  await test("Title is frozen before asynchronous extraction", async () => {
+    let title = "Original", finish;
+    const h = sharedHarness(sample(), {title:()=>title,collect:()=>new Promise(resolve=>{finish=resolve;})});
+    const pending = h.call({type:"chat-export-run",format:"json"});
+    title = "Changed";
+    finish(sample());
+    const r = await pending;
+    check(r.ok && JSON.parse(r.content).title==="Original" && r.filename==="Original.json","title changed mid-export");
+  });
+  await test("Timestamp formatting preserves exact Pacific DST and local fields", async () => {
+    const f = sample("metadata"); f.messages = ["2026-01-01T00:00:00Z","2026-07-01T00:00:00Z"].map(createdAt=>({role:"user",text:"x",markdown:"x",createdAt}));
+    const r = await sharedHarness(f).call({type:"chat-export-run",format:"json",includeTimestamps:true});
+    const m = JSON.parse(r.content).messages;
+    check(m[0].createdAtPacific==="2025-12-31 16:00:00 PST (UTC-08:00)" && m[1].createdAtPacific==="2026-06-30 17:00:00 PDT (UTC-07:00)" && m.every(x=>x.createdAtLocal), "date formatting regression");
+  });
+  await test("DOM fallback preserves plain user prompt whitespace and reports changing turn inventory", async () => {
+    const root = {innerText:original,querySelector:()=>null};
+    const msg = {dataset:{messageAuthorRole:"user",messageId:"a"},querySelector:()=>root,querySelectorAll:()=>[]};
+    const turn = {dataset:{turnId:"a",turn:"user"},getAttribute:()=>null,querySelector:()=>msg};
+    const extra = {dataset:{turnId:"b",turn:"assistant"},getAttribute:()=>null,querySelector:()=>null};
+    let calls=0;
+    const r = await loadAdapter("chatgpt",null,{options:{loadAll:false},document:{querySelectorAll:()=>++calls===1?[turn]:[turn,extra]}});
+    check(r.messages[0].markdown===original && r.messages[0].text===original,"prompt whitespace lost");
+    check(r.missing===1 && r.warnings.some(x=>x.includes("turn list changed")), "changed inventory not disclosed");
   });
   return results;
 }

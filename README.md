@@ -3,7 +3,7 @@
 Based on [ChatGPT Conversation Exporter by maks-bond](https://github.com/maks-bond/chatgpt-conversation-exporter). Original history and attribution are preserved. No licence grant is asserted.
 
 A local-only Chrome extension that exports the conversation currently open on
-`chatgpt.com` or `claude.ai`. It supports Markdown, JSON, plain text, per-message timestamps,
+`chatgpt.com` or `claude.ai`. It supports Markdown, JSON, plain text, a local transfer package, per-message timestamps,
 clipboard output, and DevTools console output.
 
 ## Install
@@ -21,7 +21,7 @@ clipboard output, and DevTools console output.
 3. Keep **Load every virtualized message** checked to request the selected conversation path; review warnings.
 4. Keep **Include message dates when available** checked to enrich messages
    with their server creation times.
-5. Select Markdown, JSON, or plain text.
+5. Select Markdown, JSON, plain text, or Transfer package.
 6. Click **Download**. This is the recommended action for large conversations.
 
 For complete exports, the extension first reads ChatGPT's conversation metadata
@@ -123,3 +123,9 @@ Run `node tests/export.test.js` using Node.js 20 or newer from the repository ro
 ### 1.6.0 architecture and safety
 
 Shared helpers own branch traversal, expected-count arithmetic and export warnings. Site adapters retain site-specific selectors, authentication and content rules. Credentialed requests are GET-only and restricted to known conversation endpoints on the current site; redirects are rejected. Export metadata retains the conversation path but not query parameters or fragments. Switching paths during an export discards its result. Windows reserved filenames are escaped. Claude warns about unsupported rich blocks; attachment bytes and intentionally excluded internal records remain outside the transcript. DOM fallback cannot certify a complete server transcript. Original formats and actions remain available.
+
+## Transfer to a new conversation
+
+Select **Transfer package (.md)** and download or copy. This preserves the same Markdown transcript and prefixes local instructions for Goal-based context recovery, consolidation and architecture. No AI request, account credential, or conversation upload is initiated by the exporter. Upload the package yourself to a new conversation and request a transfer prompt. Review warnings and retain the original Markdown/JSON export when archival fidelity matters. A transfer package is not a generated summary and does not guarantee that the destination AI can read an arbitrarily large file in a single context. For very large exports, review the document in sequential sections.
+
+Version 1.7.0 also rejects empty export results, preserves plain user prompts in the ChatGPT DOM fallback, detects changes in the discovered turn inventory, captures the title before extraction, and reuses timestamp formatters within an export.

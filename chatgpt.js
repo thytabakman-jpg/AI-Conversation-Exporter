@@ -19,10 +19,13 @@
     const attachments = Array.from(message.querySelectorAll("img[alt]"))
       .map((image) => image.getAttribute("alt"))
       .filter(Boolean);
-    let markdown = blocksToMarkdown(markdownRoot);
+    const text = markdownRoot.innerText ?? markdownRoot.textContent ?? "";
+    // Plain user prompts can contain meaningful indentation, blank lines and code.
+    const plainUser = role === "user" && !markdownRoot.querySelector("a, pre, code, img, table, ul, ol, blockquote, strong, em, b, i, h1, h2, h3, h4, h5, h6");
+    let markdown = plainUser ? text : blocksToMarkdown(markdownRoot);
     for (const name of attachments) {
       const label = `[Image: ${name}]`;
-      if (!markdown.includes(label)) markdown = `${label}\n\n${markdown}`.trim();
+      if (!markdown.includes(label)) markdown = markdown ? `${label}\n\n${markdown}` : label;
     }
     if (!markdown && !attachments.length) return null;
     return {
@@ -32,7 +35,7 @@
       role,
       model: message.dataset.messageModelSlug || null,
       markdown,
-      text: markdownRoot.innerText ?? markdownRoot.textContent ?? "",
+      text,
       attachments
     };
   }
@@ -88,12 +91,12 @@
       if (scrollRoot) scrollRoot.scrollTo({ top: originalTop, behavior: "instant" });
     }
 
-    return {
-      messages: Array.from(messages.values()).sort((a, b) => a.index - b.index),
-      total: turns.length,
-      missing: turns.length - messages.size,
-      source: "dom"
-    };
+    const finalTurns = Array.from(document.querySelectorAll(TURN_SELECTOR));
+    const initialIds = turns.map(turn => turn.dataset.turnId);
+    const finalIds = finalTurns.map(turn => turn.dataset.turnId);
+    const warnings = [];
+    if (initialIds.length !== finalIds.length || initialIds.some((id, index) => id !== finalIds[index])) warnings.push("The displayed turn list changed during export. Retry when the conversation is stable.");
+    return buildResult(Array.from(messages.values()).sort((a, b) => a.index - b.index), initialIds.length, new Set([...initialIds, ...finalIds]).size, warnings, "dom");
   }
 
   function conversationIdFromUrl() {
@@ -263,7 +266,7 @@
       } catch (error) {
         checkCancelled();
         result = await collectAll(true);
-        result.warnings = ["Metadata verification unavailable; DOM fallback used."];
+        result.warnings = [...(result.warnings || []), "Metadata verification unavailable; DOM fallback used."];
       }
     } else {
       result = await collectAll(false);
