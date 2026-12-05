@@ -1,0 +1,41 @@
+name: Clean integrated branches
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: integrated-branch-cleanup
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    if: github.repository == 'thytabakman-jpg/AI-Conversation-Exporter' && github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify ancestry and delete only approved branches
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          git init -q "$RUNNER_TEMP/branch-cleanup"
+          cd "$RUNNER_TEMP/branch-cleanup"
+          git remote add origin "https://github.com/$repo.git"
+          gh auth setup-git
+          main=$(git ls-remote --heads origin refs/heads/main | cut -f1)
+          test -n "$main"
+          while read -r branch expected; do
+            ref="refs/heads/$branch"
+            actual=$(git ls-remote --heads origin "$ref" | cut -f1)
+            if [[ -z "$actual" ]]; then echo "Already absent: $branch"; continue; fi
+            [[ "$branch" != main && "$actual" == "$expected" ]] || { echo "Changed branch: $branch"; exit 1; }
+            ahead=$(gh api "repos/$repo/compare/$main...$actual" --jq .ahead_by)
+            [[ "$ahead" == 0 ]] || { echo "Unmerged commits: $branch"; exit 1; }
+            [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$main" ]] || { echo "Main changed; retry after review"; exit 1; }
+            git push --force-with-lease="$ref:$actual" origin ":$ref"
+            [[ -z "$(git ls-remote --heads origin "$ref")" ]]
+            echo "Verified deletion: $branch" >> "$GITHUB_STEP_SUMMARY"
+          done <<'BRANCHES'
+          repair/1.5.0 283c728205382f23d0d8291fbf8d53be6e9acd29
+          BRANCHES
