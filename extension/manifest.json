@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AI Conversation Exporter",
-  "version": "1.10.1",
+  "version": "1.10.2",
   "description": "Export the current ChatGPT or Claude conversation to Markdown, JSON, or text.",
   "permissions": [
     "activeTab",
@@ -11,7 +11,13 @@
   ],
   "action": {
     "default_title": "Export conversation",
-    "default_popup": "popup.html"
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
   },
   "content_scripts": [
     {
@@ -39,5 +45,11 @@
   "minimum_chrome_version": "116",
   "background": {
     "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
   }
 }
