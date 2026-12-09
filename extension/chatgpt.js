@@ -293,8 +293,11 @@
           const turn = Array.from(document.querySelectorAll(TURN_SELECTOR)).find(t => t.dataset.turnId === id);
           if (!turn) continue;
           turn.scrollIntoView({block: "center", behavior: "instant"});
-          await sleep(180);
-          scan();
+          const before = recovered.size;
+          for (let attempt=0;attempt<10;attempt++) {
+            checkCancelled(); await sleep(150); scan();
+            if(recovered.size>before || recovered.size===candidates.size) break;
+          }
           sendProgress("Recovering missing messages", recovered.size, candidates.size);
           if (recovered.size === candidates.size) break;
         }

@@ -520,24 +520,27 @@ async function runTests(source) {
     check(role==="assistant"?r.missing===0 && r.messages[1].markdown==="Rendered answer" && r.messages[1].index===2 && !r.missingEntries.length:r.missing===1 && r.missingEntries[0].messageId==="b","bad recovery: "+JSON.stringify(r));
   });
   await test("Meet opt-in capture stabilizes revised captions and stops",async()=>{
-    let adapter, listener, tick, caption="Hello", present=true, indicator;
+    let adapter, listener, tick, caption="Hello", present=true, indicator; const store={};
     const element={querySelector:s=>s===".ygicle"?{innerText:caption}:{textContent:"Speaker A"}};
     const region={querySelectorAll:()=>present?[element]:[]};
     const document={querySelector:()=>region,createElement:()=>({setAttribute(){},style:{},remove(){}}),body:{append(e){indicator=e;}}};
     const location={href:"https://meet.google.com/abc-defg-hij",pathname:"/abc-defg-hij"};
-    const chrome={runtime:{id:"test",onMessage:{addListener:f=>listener=f}}};
+    const chrome={runtime:{id:"test",onMessage:{addListener:f=>listener=f}},storage:{local:{set:async x=>Object.assign(store,x),get:async key=>key===null?{...store}:{[key]:store[key]},remove:async key=>delete store[key]}}};
     const g={ChatExport:{register:a=>adapter=a,buildResult:(messages,total,_,warnings,source)=>({messages,total,missing:0,warnings,source})}};
     class Observer{observe(){} disconnect(){}}
-    new Function("globalThis","location","document","chrome","MutationObserver","setInterval","clearInterval",source["meet.js"])(g,location,document,chrome,Observer,f=>{tick=f;return 1;},()=>{});
-    let reply;const send=type=>{listener({type},{id:"test"},r=>reply=r);return reply;};
+    const boot=()=>new Function("globalThis","location","document","chrome","MutationObserver","setInterval","clearInterval","crypto",source["meet.js"])(g,location,document,chrome,Observer,f=>{if(!tick)tick=f;return 1;},()=>{},{randomUUID:()=>"capture-1"});
+    boot();const send=(type,extra={})=>new Promise(resolve=>listener({type,...extra},{id:"test"},resolve));
     check(!adapter.inspect().capturing && adapter.inspect().turns===0,"capture started without permission");
     await rejects(()=>adapter.collect());
-    check(send("meet-capture-start").ok && indicator.textContent.includes("ON"),"start indicator absent");
+    check((await send("meet-capture-start")).ok && indicator.textContent.includes("ON"),"start indicator absent");
     caption="Hello world";tick();present=false;tick();
-    check(send("meet-capture-stop").ok,"stop failed");
+    check((await send("meet-capture-stop")).ok,"stop failed");
     const r=await adapter.collect();
     check(r.messages.length===1 && r.messages[0].speaker==="Speaker A" && r.messages[0].text==="Hello world" && !r.capture.active && r.warnings.length,"caption duplicate, omitted or mislabeled");
-    send("meet-capture-clear");await rejects(()=>adapter.collect());
+    boot(); const saved=await send("meet-capture-list");check(saved.captures.length===1 && saved.captures[0].count===1,"checkpoint lost after reload");
+    check((await send("meet-capture-restore",{id:"capture-1"})).ok && !adapter.inspect().capturing,"restore auto-resumed");
+    check((await adapter.collect()).messages[0].text==="Hello world","restored text changed");
+    await send("meet-capture-clear");check(!Object.keys(store).length,"local deletion failed");await rejects(()=>adapter.collect());
   });
   return results;
 }

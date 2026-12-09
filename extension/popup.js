@@ -137,7 +137,17 @@ $("#cancel").addEventListener("click", async () => {
       $("#timestamps").checked = true;
       $("#meetStart").addEventListener("click", async () => { try { const r = await send({type:"meet-capture-start"}); if (!r?.ok) throw Error(r?.error || "Capture failed"); setStatus(r.message); } catch(e){setStatus(e.message,true);} });
       $("#meetStop").addEventListener("click", async () => { try { const r = await send({type:"meet-capture-stop"}); if (!r?.ok) throw Error(r?.error || "Stop failed"); setStatus(r.message); } catch(e){setStatus(e.message,true);} });
-      $("#meetClear").addEventListener("click", async () => { const r = await send({type:"meet-capture-clear"}); setStatus(r?.message || r?.error || "Clear failed",!r?.ok); });
+      const list=async()=>{
+        const r=await send({type:"meet-capture-list"});
+        if(!r?.ok) throw Error(r?.error||"Saved capture listing failed");
+        const select=$("#meetSaved"); select.replaceChildren();
+        for(const item of r.captures) {const option=document.createElement("option");option.value=item.id;option.textContent=item.start+" · "+item.count+" entries";select.append(option);}
+        $("#meetRestore").disabled=!r.captures.length;
+      };
+      $("#meetRestore").addEventListener("click",async()=>{try{const r=await send({type:"meet-capture-restore",id:$("#meetSaved").value});setStatus(r?.message||r?.error,!r?.ok);}catch(e){setStatus(e.message,true);}});
+      $("#meetList").addEventListener("click",()=>list().catch(e=>setStatus(e.message,true)));
+      $("#meetClear").addEventListener("click", async () => { if(!confirm("Permanently delete the selected local caption capture?"))return;try{const r = await send({type:"meet-capture-clear"}); setStatus(r?.message || r?.error || "Clear failed",!r?.ok);await list();}catch(e){setStatus(e.message,true);} });
+      await list().catch(e=>setStatus(e.message,true));
       $("#summary").textContent = info.capturing ? "Capturing captions locally" : "Capture not active. Enable Meet captions, then start capture.";
     }
     ready = true;

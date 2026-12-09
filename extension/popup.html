@@ -30,7 +30,7 @@
       </svg>
     </button>
     <p id="summary" class="summary" role="status">Inspecting the current tab...</p>
-    <section id="meetControls" hidden><p class="hint">With participant permission, turn on Meet captions. Capture starts only when you select Start. Stop and download before leaving or reloading the tab.</p><div class="actions"><button id="meetStart" type="button">Start capture</button><button id="meetStop" type="button">Stop capture</button><button id="meetClear" type="button">Clear</button></div></section>
+    <section id="meetControls" hidden><p class="hint">With participant permission, turn on Meet captions. Capture starts only when you select Start. Captions are saved locally on this browser until explicitly cleared. Do not use on a shared device without considering privacy.</p><div class="actions"><button id="meetStart" type="button">Start capture</button><button id="meetStop" type="button">Stop capture</button><button id="meetClear" type="button">Clear</button></div><label for="meetSaved">Saved captures for this meeting</label><select id="meetSaved"></select><div class="actions"><button id="meetList" type="button">Refresh saved list</button><button id="meetRestore" type="button">Open saved capture</button></div></section>
     <details id="options">
       <summary>Other export options <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></summary>
       <section class="advanced">
