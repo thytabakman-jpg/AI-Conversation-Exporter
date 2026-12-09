@@ -42,7 +42,8 @@
       }
     }
     for (const key of [...current.keys()]) if (!seen.has(key)) flush(key);
-    if (indicator) indicator.textContent = "Caption capture ON · " + (rows.length + current.size) + " entries";
+    const label = "Caption capture ON · " + (rows.length + current.size) + " entries";
+    if (indicator && indicator.textContent !== label) indicator.textContent = label;
   }
   function stop() {
     active = false; observer?.disconnect(); observer = null; clearInterval(timer); timer = null;

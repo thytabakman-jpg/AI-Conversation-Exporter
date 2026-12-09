@@ -232,7 +232,7 @@ async function runTests(source) {
     title = "Changed";
     finish(sample());
     const r = await pending;
-    check(r.ok && JSON.parse(r.content).title==="Original" && r.filename==="Original.json","title changed mid-export");
+    check(r.ok && JSON.parse(r.content).title==="Original" && r.filename==="Original (Partial).json","title changed mid-export");
   });
   await test("Timestamp formatting preserves exact Pacific DST and local fields", async () => {
     const f = sample("metadata"); f.messages = ["2026-01-01T00:00:00Z","2026-07-01T00:00:00Z"].map(createdAt=>({role:"user",text:"x",markdown:"x",createdAt}));
@@ -505,6 +505,40 @@ async function runTests(source) {
     send({type:"export-blob-create",content:"exact Ω",mime:"text/plain"});check(reply.ok && blob.parts[0]==="exact Ω","blob bytes lost");
     send({type:"export-blob-release",url:"blob:unknown"});send({type:"export-blob-release",url:"blob:chrome-extension://test/one"});check(revoked.join("")==="blob:chrome-extension://test/one","blob cleanup");
   });
+  await test("Partial inventory and explicit filename",async()=>{
+    const h=sharedHarness({...sample("metadata"),missingEntries:[{index:2,role:"assistant",messageId:"b",reason:"unsupported visible content type"}]});
+    const md=await h.call({type:"chat-export-run",format:"markdown"});
+    const json=await h.call({type:"chat-export-run",format:"json"});
+    check(md.filename.includes("(Partial)") && md.content.includes("Position 2") && md.content.includes("Export status: partial"),"gap not explicit");
+    check(JSON.parse(json.content).missingEntries[0].messageId==="b" && JSON.parse(json.content).verification==="partial","JSON gap not explicit");
+  });
+  for(const role of ["assistant","user"]) await test("Selected ID recovery with role "+role,async()=>{
+    const f=chatFixture();f.mapping.b.message.content.content_type="unsupported";
+    const message={dataset:{messageId:"b",messageAuthorRole:role},querySelector:()=>null,querySelectorAll:()=>[],innerText:"Rendered answer"};
+    const turn={dataset:{turnId:"b",turn:"assistant",testid:"turn-2"},querySelector:()=>message,querySelectorAll:()=>[message],scrollIntoView(){}};
+    const r=await loadAdapter("chatgpt",f,{helpers:{blocksToMarkdown:()=> "Rendered answer"},document:{querySelectorAll:()=>[turn]}});
+    check(role==="assistant"?r.missing===0 && r.messages[1].markdown==="Rendered answer" && r.messages[1].index===2 && !r.missingEntries.length:r.missing===1 && r.missingEntries[0].messageId==="b","bad recovery: "+JSON.stringify(r));
+  });
+  await test("Meet opt-in capture stabilizes revised captions and stops",async()=>{
+    let adapter, listener, tick, caption="Hello", present=true, indicator;
+    const element={querySelector:s=>s===".ygicle"?{innerText:caption}:{textContent:"Speaker A"}};
+    const region={querySelectorAll:()=>present?[element]:[]};
+    const document={querySelector:()=>region,createElement:()=>({setAttribute(){},style:{},remove(){}}),body:{append(e){indicator=e;}}};
+    const location={href:"https://meet.google.com/abc-defg-hij",pathname:"/abc-defg-hij"};
+    const chrome={runtime:{id:"test",onMessage:{addListener:f=>listener=f}}};
+    const g={ChatExport:{register:a=>adapter=a,buildResult:(messages,total,_,warnings,source)=>({messages,total,missing:0,warnings,source})}};
+    class Observer{observe(){} disconnect(){}}
+    new Function("globalThis","location","document","chrome","MutationObserver","setInterval","clearInterval",source["meet.js"])(g,location,document,chrome,Observer,f=>{tick=f;return 1;},()=>{});
+    let reply;const send=type=>{listener({type},{id:"test"},r=>reply=r);return reply;};
+    check(!adapter.inspect().capturing && adapter.inspect().turns===0,"capture started without permission");
+    await rejects(()=>adapter.collect());
+    check(send("meet-capture-start").ok && indicator.textContent.includes("ON"),"start indicator absent");
+    caption="Hello world";tick();present=false;tick();
+    check(send("meet-capture-stop").ok,"stop failed");
+    const r=await adapter.collect();
+    check(r.messages.length===1 && r.messages[0].speaker==="Speaker A" && r.messages[0].text==="Hello world" && !r.capture.active && r.warnings.length,"caption duplicate, omitted or mislabeled");
+    send("meet-capture-clear");await rejects(()=>adapter.collect());
+  });
   return results;
 }
 
@@ -513,7 +547,7 @@ if (typeof require !== "undefined" && require.main === module) {
   const fs = require("node:fs");
   const path = require("node:path");
   const root = path.join(__dirname, "..");
-  const sources = Object.fromEntries(["chatgpt.js", "claude.js", "shared.js", "standalone-console.js", "popup.js", "background.js", "offscreen.js"].map(name => [name, fs.readFileSync(path.join(root, name === "standalone-console.js" ? name : "extension/" + name), "utf8")]));
+  const sources = Object.fromEntries(["chatgpt.js", "claude.js", "shared.js", "standalone-console.js", "popup.js", "background.js", "offscreen.js", "meet.js"].map(name => [name, fs.readFileSync(path.join(root, name === "standalone-console.js" ? name : "extension/" + name), "utf8")]));
   for (const source of Object.values(sources)) new Function(source);
   JSON.parse(fs.readFileSync(path.join(root, "extension", "manifest.json"), "utf8"));
   runTests(sources).then(names => { for (const name of names) console.log("PASS", name); console.log(names.length + " tests passed."); }).catch(error => { console.error(error); process.exitCode = 1; });
