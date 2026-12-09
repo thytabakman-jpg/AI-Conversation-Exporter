@@ -1,0 +1,43 @@
+name: Exporter synthetic regression
+
+on:
+  pull_request:
+    paths:
+      - 'extension/**'
+      - 'tests/**'
+      - 'standalone-console.js'
+      - '.github/workflows/exporter-regression.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'extension/**'
+      - 'tests/**'
+      - 'standalone-console.js'
+      - '.github/workflows/exporter-regression.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exporter-regression-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  synthetic-regression:
+    if: github.repository == 'thytabakman-jpg/AI-Conversation-Exporter' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['20', '22']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Run documented synthetic regression suite
+        run: node tests/export.test.js
