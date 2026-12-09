@@ -46,7 +46,7 @@ function applyJobStatus(status) {
     $("#progress").max = Math.max(status.progress.total, 1);
     $("#progress").value = status.progress.completed;
   }
-  setStatus(status.message, status.state === "error");
+  setStatus(status.message, status.state === "error" || status.state === "partial");
 }
 function jobRequest(type, settings) {
   return chrome.runtime.sendMessage({ type, tabId: activeTabId, conversation: expectedConversation, settings });
@@ -64,7 +64,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 
 async function run(action, useDefaults = false) {
   if (!ready || busy) return;
-  const settings = useDefaults ? { format: "markdown", loadAll: true, includeTimestamps: false, recoverVisuals: false } : {
+  const settings = useDefaults ? { format: "markdown", loadAll: true, includeTimestamps: expectedConversation?.startsWith("https://meet.google.com/") || false, recoverVisuals: false } : {
     format: $("#format").value, loadAll: $("#loadAll").checked, includeTimestamps: $("#timestamps").checked, recoverVisuals: Boolean($("#recoverVisuals").checked)
   };
   if (action === "download") {
@@ -124,16 +124,25 @@ $("#cancel").addEventListener("click", async () => {
 (async () => {
   try {
     const tab = await getActiveTab();
-    if (!/^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai)\//.test(tab.url || "")) {
-      throw new Error("The active tab is not ChatGPT or Claude.");
+    if (!/^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai|meet\.google\.com)\//.test(tab.url || "")) {
+      throw new Error("The active tab is not ChatGPT, Claude or Google Meet.");
     }
     const current = tab.url.split(/[?#]/, 1)[0];
     expectedConversation = current;
     if (!expectedConversation || current !== expectedConversation) throw new Error("Conversation changed before export. Reopen the exporter and try again.");
     const info = await send({ type: "chat-export-inspect" });
+    if (info.site === "Google Meet") {
+      $("#meetControls").hidden = false;
+      $("#download .primary-label strong").textContent = "Download captured captions";
+      $("#timestamps").checked = true;
+      $("#meetStart").addEventListener("click", async () => { try { const r = await send({type:"meet-capture-start"}); if (!r?.ok) throw Error(r?.error || "Capture failed"); setStatus(r.message); } catch(e){setStatus(e.message,true);} });
+      $("#meetStop").addEventListener("click", async () => { try { const r = await send({type:"meet-capture-stop"}); if (!r?.ok) throw Error(r?.error || "Stop failed"); setStatus(r.message); } catch(e){setStatus(e.message,true);} });
+      $("#meetClear").addEventListener("click", async () => { const r = await send({type:"meet-capture-clear"}); setStatus(r?.message || r?.error || "Clear failed",!r?.ok); });
+      $("#summary").textContent = info.capturing ? "Capturing captions locally" : "Capture not active. Enable Meet captions, then start capture.";
+    }
     ready = true;
     setBusy(false);
-    $("#summary").textContent = info.turns
+    if (info.site !== "Google Meet") $("#summary").textContent = info.turns
       ? `${info.site}: ${info.turns} messages found; ${info.loaded} currently loaded.`
       : "No conversation turns found on this page.";
     const job = await jobRequest("export-job-status");

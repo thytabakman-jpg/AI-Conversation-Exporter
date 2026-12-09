@@ -10,8 +10,7 @@
   const CONVERSATION_ID_PATTERN = /\/c\/([a-f0-9-]{36})(?:[/?#]|$)/i;
   const EXPORTABLE_METADATA_CONTENT_TYPES = new Set(["text", "multimodal_text", "code"]);
 
-  function extractMessage(turn) {
-    const message = turn.querySelector(MESSAGE_SELECTOR);
+  function extractMessage(turn, message = turn.querySelector(MESSAGE_SELECTOR)) {
     if (!message) return null;
     const role = message.dataset.messageAuthorRole || turn.dataset.turn || "unknown";
     const markdownRoot = message.querySelector(".markdown") ||
@@ -208,6 +207,7 @@
     const metadata = await readMetadata(conversationId);
     const messages = [];
     const warnings = new Set();
+    const missingEntries = [];
     let expected = 0;
     const selected = selectedMetadataNodes(metadata);
     for (const [nodeId, node] of selected) {
@@ -216,13 +216,13 @@
       if (!isVisibleMetadataMessage(raw)) continue;
       expected++;
       if (!EXPORTABLE_METADATA_CONTENT_TYPES.has(raw?.content?.content_type)) {
-        warnings.add("Unsupported visible message content was omitted.");
+        missingEntries.push({index: expected, turnId: nodeId, messageId: raw.id || node?.id || null, role: raw.author.role, reason: "unsupported visible content type"});
         continue;
       }
       const entry = messageContent(raw);
       entry.warnings.forEach((warning) => warnings.add(warning));
       if (!entry.text.trim()) {
-        warnings.add("A visible message had no exportable text.");
+        missingEntries.push({index: expected, turnId: nodeId, messageId: raw.id || node?.id || null, role: raw.author.role, reason: "no exportable metadata text"});
         continue;
       }
       const exported = {
@@ -238,7 +238,7 @@
       appendExtras(exported, referenceExtras(raw.metadata));
       messages.push(exported);
     }
-    if (!messages.length) throw new Error("Conversation metadata did not contain exportable messages.");
+    if (!messages.length && !missingEntries.length) throw new Error("Conversation metadata did not contain visible messages.");
     const selectedIds = new Set(selected.flatMap(([id, node]) => [id, node?.message?.id, node?.id]).filter(Boolean));
     const exportedIds = new Set(messages.flatMap((message) => [message.turnId, message.messageId]).filter(Boolean));
     const visible = Array.from(document.querySelectorAll(TURN_SELECTOR));
@@ -258,8 +258,59 @@
     if (visible.length > expected) warnings.add("The page advertises more turn shells than the selected metadata path.");
     if (unmatchedVisible) warnings.add("One or more mounted messages are absent from the exported path.");
     const result = buildResult(messages, expected, Math.max(visible.length, messages.length + unmatchedVisible), warnings);
+    result.missingEntries = missingEntries;
+    result.expectedMetadata = expected;
     if (includeTimestamps) applyTimestampsFromMetadata(result, metadata);
     return result;
+  }
+
+  // Recover only selected, explicitly visible metadata identities. Never guess by order.
+  async function recoverMissing(result) {
+    const candidates = new Map(result.missingEntries.filter(x => x.messageId).map(x => [x.messageId, x]));
+    const recovered = new Map();
+    const scan = () => {
+      for (const turn of document.querySelectorAll(TURN_SELECTOR)) {
+        for (const node of turn.querySelectorAll(MESSAGE_SELECTOR)) {
+          const entry = candidates.get(node.dataset.messageId);
+          if (!entry) continue;
+          const message = extractMessage(turn, node);
+          if (!message || entry.role !== message.role) continue;
+          const old = recovered.get(entry.messageId);
+          if (!old || message.markdown.length >= old.markdown.length) {
+            recovered.set(entry.messageId, {...message, index: entry.index, turnId: entry.turnId});
+          }
+        }
+      }
+    };
+    const scroll = document.querySelector(SCROLL_SELECTOR);
+    const top = scroll?.scrollTop || 0;
+    try {
+      scan();
+      for (let pass = 0; pass < 2 && recovered.size < candidates.size; pass++) {
+        const ids = Array.from(document.querySelectorAll(TURN_SELECTOR), t => t.dataset.turnId);
+        for (const id of pass ? ids.reverse() : ids) {
+          checkCancelled();
+          const turn = Array.from(document.querySelectorAll(TURN_SELECTOR)).find(t => t.dataset.turnId === id);
+          if (!turn) continue;
+          turn.scrollIntoView({block: "center", behavior: "instant"});
+          await sleep(180);
+          scan();
+          sendProgress("Recovering missing messages", recovered.size, candidates.size);
+          if (recovered.size === candidates.size) break;
+        }
+      }
+    } finally {
+      if (scroll) scroll.scrollTo({top, behavior: "instant"});
+    }
+    for (const entry of result.missingEntries) {
+      const found = recovered.get(entry.messageId);
+      if (found) result.messages.push(found);
+    }
+    result.messages.sort((a, b) => a.index - b.index);
+    result.missingEntries = result.missingEntries.filter(x => !recovered.has(x.messageId));
+    result.missing = Math.max(result.missingEntries.length, result.total - result.messages.length);
+    if (recovered.size) result.warnings.push("Recovered " + recovered.size + " missing message(s) from rendered content; fidelity is not independently verified.");
+    if (result.missingEntries.length) result.warnings.push("Some selected visible messages remain unrecoverable. See missing-message inventory.");
   }
 
   async function addTimestamps(result, readMetadata) {
@@ -309,6 +360,15 @@
     }
 
     checkCancelled();
+    if (loadAll && result.source === "metadata" && result.missingEntries?.length) {
+      try {
+        await recoverMissing(result);
+        if (includeTimestamps && cachedMetadata) applyTimestampsFromMetadata(result, cachedMetadata);
+      } catch (_error) {
+        checkCancelled();
+        result.warnings.push("Missing-message recovery could not finish.");
+      }
+    }
     if (loadAll && recoverVisuals && result.source === "metadata") {
       try {
         sendProgress("Recovering older rendered visuals", 0, inspect().turns);

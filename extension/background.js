@@ -4,14 +4,14 @@ const jobs = new Map();
 const formats = new Set(["markdown", "transfer", "json", "text"]);
 const mimeTypes = new Set(["text/markdown;charset=utf-8", "text/plain;charset=utf-8", "application/json;charset=utf-8"]);
 const pathOf = url => (url || "").split(/[?#]/, 1)[0];
-const supported = url => /^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai)\//.test(url);
+const supported = url => /^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai|meet\.google\.com)\//.test(url);
 const popupUrl = chrome.runtime.getURL("popup.html");
 const offscreenUrl = chrome.runtime.getURL("offscreen.html");
 let heartbeat, blobUsers = 0, blobQueue = Promise.resolve();
 
 function publish(job, state, message, progress) {
   job.status = { state, message, progress, conversation: job.conversation };
-  const text = state === "running" ? "…" : state === "complete" ? "✓" : state === "error" ? "!" : "";
+  const text = state === "running" ? "…" : state === "complete" ? "✓" : state === "partial" || state === "error" ? "!" : "";
   chrome.action.setBadgeText({ tabId: job.tabId, text }).catch(() => {});
   chrome.runtime.sendMessage({ type: "export-job-update", tabId: job.tabId, status: job.status }).catch(() => {});
 }
@@ -92,7 +92,7 @@ async function perform(job, settings) {
     await waitForDownload(job.downloadId);
     const warnings = result.warnings?.length ? " Warning: " + result.warnings.join(" ") : " Selected path checked; rich content may be omitted.";
     const dates = result.timestampsRequested ? " " + result.timestamps + "/" + result.count + " timestamps found." : "";
-    publish(job, "complete", result.count + " messages downloaded." + dates + warnings);
+    publish(job, result.missing || result.warnings?.length ? "partial" : "complete", result.count + " messages downloaded." + dates + warnings);
   } catch (error) {
     publish(job, job.cancelled ? "cancelled" : "error", job.cancelled ? "Export cancelled." : (error.message || "Export failed."));
   } finally {

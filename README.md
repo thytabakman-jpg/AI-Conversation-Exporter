@@ -166,3 +166,9 @@ Download orchestration runs in a Manifest V3 service worker, independently of th
 ### 1.10.1 compact popup
 
 The existing circular inline-SVG design now uses a 290 px minimum popup width (previously 340 px), an 82 px primary-action minimum height (previously 116 px), and tighter spacing. All controls, export behaviour and permissions remain unchanged. The ten runtime files remain in `extension/`.
+
+### 1.11.0 candidate — missing-message recovery and Google Meet
+
+The ChatGPT full export now attempts exact-ID rendered recovery of skipped selected visible messages, independently of the optional visual scan. Remaining known gaps include message IDs, positions and reasons; partial downloads have a distinct filename and warning badge. The metadata count and rendered recovery still cannot certify inaccessible rich content or an unfinished server response. No hidden records are exported.
+
+Google Meet: join a call, obtain participant permission, enable live captions, open the exporter and select Start capture. The in-page indicator and count confirm capture. Stop and download before leaving or refreshing; capture is held in the current tab's memory only. Captions are never uploaded or committed. The adapter reads the English-labelled caption region and known caption row selectors only, so layout/language changes may prevent capture. It cannot recover speech before start, missing captions, audio, or official Drive transcripts. This is a candidate pending real Chrome/Meet testing, including interruption and long-meeting tests. Google Meet origin access is the only added site permission. Existing upstream attribution and licensing limitations remain.

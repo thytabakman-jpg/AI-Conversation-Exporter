@@ -396,7 +396,7 @@
   function render(adapter, result, format, title = adapter.title()) {
     const exportedAt = new Date().toISOString();
     const warnings = resultWarnings(result);
-    const status = warnings.length ? "unverified" : "selected-path-checked";
+    const status = result.missing ? "partial" : warnings.length ? "unverified" : "selected-path-checked";
     const warningText = warnings.map((warning) => `Warning: ${warning}`).join("\n");
     if (format === "json") {
       return JSON.stringify({
@@ -408,20 +408,22 @@
         expectedTurns: result.total,
         verification: status,
         warnings,
+        missingEntries: result.missingEntries || [],
+        capture: result.capture || null,
         messages: result.messages
       }, null, 2);
     }
     if (format === "text") {
       return (warningText ? `${warningText}\n\n` : "") + result.messages.map((message) => {
         const timestamp = message.createdAtLocal ? ` [${message.createdAtLocal}]` : "";
-        return `${message.role === "user" ? "USER" : "ASSISTANT"}${timestamp}:\n${messageWithExtras(message, "text")}`;
+        return `${message.speaker ? message.speaker.replace(/[\r\n]/g, " ") : message.role === "user" ? "USER" : "ASSISTANT"}${timestamp}:\n${messageWithExtras(message, "text")}`;
       }).join("\n\n---\n\n");
     }
     const header = `# ${title}\n\nExported: ${exportedAt}\n\nSource: ${conversationKey()}`;
-    const warning = warnings.map((item) => `\n\n> Warning: ${item}`).join("");
+    const warning = `\n\n> Export status: ${status}; captured ${result.messages.length} of ${result.total} discovered entries.` + warnings.map((item) => `\n\n> Warning: ${item}`).join("") + (result.missingEntries?.length ? "\n\n## Missing-message inventory\n\n" + result.missingEntries.map(e => `- Position ${e.index}, ${e.role}, ID ${e.messageId || e.turnId || "unknown"}: ${e.reason}`).join("\n") : "");
     const body = result.messages.map((message) => {
       const timestamp = message.createdAtLocal ? `\n\n*${message.createdAtLocal}*` : "";
-      return `## ${message.role === "user" ? "You" : adapter.assistantLabel}${timestamp}\n\n${messageWithExtras(message, "markdown")}`;
+      return `## ${message.speaker ? message.speaker.replace(/[\r\n]/g, " ") : message.role === "user" ? "You" : adapter.assistantLabel}${timestamp}\n\n${messageWithExtras(message, "markdown")}`;
     }).join("\n\n---\n\n");
     const transcript = `${header}${warning}\n\n${body}\n`;
     return format === "transfer" ? transferInstructions(result) + transcript : transcript;
@@ -488,7 +490,7 @@
             timestamps: result.timestamps || 0,
             source: result.source || "unknown",
             characters: content.length,
-            filename: `${safeFilename(title)}${request.format === "transfer" ? " Transfer" : ""}.${extensions[request.format] || "txt"}`,
+            filename: `${safeFilename(title)}${result.missing ? " (Partial)" : ""}${request.format === "transfer" ? " Transfer" : ""}.${extensions[request.format] || "txt"}`,
             mime: mimes[request.format] || mimes.text
           });
         } catch (error) {
