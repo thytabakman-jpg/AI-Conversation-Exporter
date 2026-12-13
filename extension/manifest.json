@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AI Conversation Exporter",
-  "version": "1.11.1",
+  "version": "1.11.2",
   "description": "Export ChatGPT and Claude conversations or explicitly capture Google Meet captions locally.",
   "permissions": [
     "activeTab",
