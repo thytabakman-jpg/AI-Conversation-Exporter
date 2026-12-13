@@ -46,6 +46,26 @@ async function runTests(source) {
     const r = await loadAdapter("chatgpt", f);
     check(r.missing === 1 && r.warnings.length > 0, "silent omission");
   });
+  await test("ChatGPT internal content types do not inflate transcript count", async () => {
+    for(const type of ["thoughts","reasoning_recap","analysis","tool_call","tool_result"]){
+      const f=chatFixture();f.mapping.internal={parent:"a",message:raw("internal","assistant",["private synthetic"],type)};f.mapping.b.parent="internal";
+      const r=await loadAdapter("chatgpt",f);
+      check(r.total===2 && r.missing===0 && !JSON.stringify(r.messages).includes("private synthetic"),"internal data counted or exported");
+    }
+  });
+  await test("ChatGPT unknown metadata types remain reported, not silently dropped", async () => {
+    const f=chatFixture();f.mapping.b.message.content.content_type="novel_rich_type";
+    const r=await loadAdapter("chatgpt",f);
+    check(r.missing===1 && r.missingEntries[0].reason.includes("novel_rich_type"),"unknown type lost or unlabelled");
+  });
+  await test("ChatGPT recovery discovers virtualized selected messages at top", async () => {
+    const f=chatFixture();f.mapping.b.message.content.content_type="unsupported";
+    const scroll={scrollTop:100,scrollHeight:200,clientHeight:100,scrollTo({top}){this.scrollTop=top;}};
+    const node={dataset:{messageId:"b",messageAuthorRole:"assistant"},innerText:"Rendered answer",querySelector:()=>null,querySelectorAll:()=>[]};
+    const turn={dataset:{turnId:"b",turn:"assistant",testid:"turn-2"},querySelector:()=>node,querySelectorAll:()=>[node],scrollIntoView(){}};
+    const r=await loadAdapter("chatgpt",f,{helpers:{blocksToMarkdown:()=>"Rendered answer"},document:{querySelector:s=>s==="[data-scroll-root]"?scroll:null,querySelectorAll:()=>scroll.scrollTop<60?[turn]:[]}});
+    check(r.missing===0 && r.messages.length===2 && r.messages[1].markdown==="Rendered answer" && scroll.scrollTop===100,"lazy transcript missing or scroll not restored");
+  });
   await test("ChatGPT attachment labels and warnings", async () => {
     const f = chatFixture(); f.mapping.a.message.metadata.attachments = [{ name: "test.pdf" }];
     const r = await loadAdapter("chatgpt", f);

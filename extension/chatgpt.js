@@ -10,6 +10,9 @@
   const CONVERSATION_ID_PATTERN = /\/c\/([a-f0-9-]{36})(?:[/?#]|$)/i;
   const EXPORTABLE_METADATA_CONTENT_TYPES = new Set(["text", "multimodal_text", "code"]);
 
+  // Internal processing records do not belong to the visible conversation.
+  const INTERNAL_METADATA_TYPES = new Set(["thoughts", "reasoning_recap", "analysis", "tool_call", "tool_result"]);
+
   function extractMessage(turn, message = turn.querySelector(MESSAGE_SELECTOR)) {
     if (!message) return null;
     const role = message.dataset.messageAuthorRole || turn.dataset.turn || "unknown";
@@ -172,6 +175,7 @@
     const role = message?.author?.role;
     if (role !== "user" && role !== "assistant") return false;
     const metadata = message.metadata || {};
+    if (role === "assistant" && INTERNAL_METADATA_TYPES.has(message.content?.content_type)) return false;
     return !metadata.is_visually_hidden_from_conversation && !metadata.is_hidden &&
       !metadata.hidden && !metadata.is_redacted &&
       !(role === "assistant" && (message.channel === "analysis" || (message.recipient && message.recipient !== "all")));
@@ -216,7 +220,7 @@
       if (!isVisibleMetadataMessage(raw)) continue;
       expected++;
       if (!EXPORTABLE_METADATA_CONTENT_TYPES.has(raw?.content?.content_type)) {
-        missingEntries.push({index: expected, turnId: nodeId, messageId: raw.id || node?.id || null, role: raw.author.role, reason: "unsupported visible content type"});
+        missingEntries.push({index: expected, turnId: nodeId, messageId: raw.id || node?.id || null, role: raw.author.role, reason: "unconfirmed transcript record; unsupported metadata type (" + String(raw?.content?.content_type || "unknown").replace(/[^a-zA-Z0-9_-]/g,"").slice(0,64) + ")"});
         continue;
       }
       const entry = messageContent(raw);
@@ -282,10 +286,34 @@
         }
       }
     };
-    const scroll = document.querySelector(SCROLL_SELECTOR);
+    const root = document.querySelector(SCROLL_SELECTOR);
+    const scroll = root && typeof root.scrollTo === "function" ? root : document.scrollingElement;
     const top = scroll?.scrollTop || 0;
     try {
       scan();
+      // Force the actual scroll viewport to its top before freezing any shell
+      // inventory. Re-sample until the top and discovered shells stabilize.
+      if (scroll && scroll.clientHeight > 0 && recovered.size < candidates.size) {
+        let stable=0, last="";
+        for(let i=0;i<12 && stable<3;i++) {
+          checkCancelled();scroll.scrollTo({top:0,behavior:"instant"});
+          await sleep(400);checkCancelled();scan();
+          const signature=scroll.scrollHeight+":"+Array.from(document.querySelectorAll(TURN_SELECTOR),t=>t.dataset.turnId).join(",");
+          stable=signature===last && scroll.scrollTop<=2 ? stable+1 : 0;
+          last=signature;
+        }
+        // Overlap viewport samples so virtualized rows that only mount briefly
+        // have a chance to be matched by their exact selected message ID.
+        for(let steps=0;steps<2500 && recovered.size<candidates.size;steps++) {
+          checkCancelled();
+          const position=scroll.scrollTop, bottom=Math.max(0,scroll.scrollHeight-scroll.clientHeight);
+          if(position>=bottom-2) {await sleep(450);scan();if(scroll.scrollTop>=Math.max(0,scroll.scrollHeight-scroll.clientHeight)-2)break;}
+          scroll.scrollTo({top:Math.min(Math.max(0,scroll.scrollHeight-scroll.clientHeight),scroll.scrollTop+Math.max(1,Math.floor(scroll.clientHeight*.65))),behavior:"instant"});
+          await sleep(300);checkCancelled();scan();
+          sendProgress("Recovering missing messages",recovered.size,candidates.size);
+          if(scroll.scrollTop===position)break;
+        }
+      }
       for (let pass = 0; pass < 2 && recovered.size < candidates.size; pass++) {
         const ids = Array.from(document.querySelectorAll(TURN_SELECTOR), t => t.dataset.turnId);
         for (const id of pass ? ids.reverse() : ids) {
