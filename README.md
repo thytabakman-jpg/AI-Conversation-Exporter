@@ -19,8 +19,13 @@ The upstream history, authorship and co-author attribution remain intact in Git.
 **Licensing:** The upstream repository had no explicit software licence at the verified baseline or at this review. Attribution and GitHub's fork relationship do not constitute a general licence to modify or redistribute the software outside GitHub. No MIT licence or other licence grant is asserted by this fork; obtain permission or an applicable licence from the relevant rights holders before external redistribution.
 
 A local-only Chrome extension that exports the conversation currently open on
-`chatgpt.com` or `claude.ai`. It supports Markdown, JSON, plain text, a local transfer package, per-message timestamps,
-clipboard output, and DevTools console output.
+`chatgpt.com`, `claude.ai`, `gemini.google.com`, `grok.com`,
+`perplexity.ai`, or `chat.deepseek.com`. It supports Markdown, JSON, plain text,
+a local transfer package, per-message timestamps where available, clipboard
+output, and DevTools console output. ChatGPT and Claude use their existing
+conversation-data adapters. Gemini, Grok, Perplexity, and DeepSeek use local DOM
+extraction with explicit completeness warnings; their export is limited to
+content rendered by the signed-in page.
 
 ## Install
 
@@ -28,11 +33,11 @@ clipboard output, and DevTools console output.
 2. Enable **Developer mode**.
 3. Click **Load unpacked**.
 4. Select the `extension` directory inside the extracted repository (the folder containing `manifest.json`). Do not select the repository root or the ZIP itself.
-5. Reload any ChatGPT or Claude tab that was already open.
+5. Reload any supported service tab that was already open.
 
 ## Use
 
-1. Open the ChatGPT or Claude conversation you want to export.
+1. Open a conversation on ChatGPT, Claude, Gemini, Grok, Perplexity, or DeepSeek.
 2. Click the extension toolbar icon.
 3. Keep **Load every virtualized message** checked to request the selected conversation path; review warnings.
 4. Keep **Include message dates when available** checked to enrich messages
@@ -65,6 +70,18 @@ missing.
 tab. Chrome may display content-script logs under an extension execution
 context.
 
+### Gemini, Grok, Perplexity and DeepSeek
+
+These adapters read message text and supported visible markup from the open
+conversation page. They make no platform API requests and do not access hidden
+application state. With **Load every virtualized message** enabled, the
+extension scrolls the conversation from the top to collect messages as they
+render, then restores the original scroll position. Export status is always
+marked as DOM extraction with unverified server completeness. Collapsed,
+unloaded, or interactive content can be missing, and page layout changes can
+require adapter updates. Review each export before treating it as a complete
+archive.
+
 ## Standalone fallback
 
 If you do not want to install the extension, open DevTools on the conversation,
@@ -96,6 +113,7 @@ Markdown and text display the browser's local time zone. JSON retains UTC `creat
 ## Limitations
 
 - ChatGPT's DOM is not a public API and may change.
+- Gemini, Grok, Perplexity, and DeepSeek exports read rendered page content only. They cannot verify server-side history completeness, and site layout changes may break selectors.
 - Complete message export and timestamps rely on an undocumented ChatGPT
   metadata endpoint. If that endpoint changes, the extension falls back to DOM
   extraction, which may only include currently mounted messages.
