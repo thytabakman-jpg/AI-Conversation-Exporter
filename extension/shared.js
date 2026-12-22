@@ -189,7 +189,8 @@
 
   function messageWithExtras(message, field) {
     const body = message[field] || message.markdown || "";
-    const pieces = [body];\n    if (message.thinking) pieces.push('### Visible thinking / reasoning\\n\\n' + message.thinking);
+    const pieces = [body];
+    if (message.thinking) pieces.push('### Visible thinking / reasoning\n\n' + message.thinking);
     if (message.recoveredLinks?.length) {
       const labels = message.recoveredLinks.map(l => "- [" + l.label.replace(/[\[\]\r\n]/g," ").trim() + "](<" + l.url + ">)");
       pieces.push("Recovered links:\n" + labels.join("\n"));
