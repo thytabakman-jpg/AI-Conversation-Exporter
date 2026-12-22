@@ -38,6 +38,25 @@
   const { sleep, blocksToMarkdown, sendProgress, buildResult, visibleExtras, appendExtras, register } = globalThis.ChatExport;
   const contentNoise = "button, [role='button'], svg, [aria-hidden='true'], [class*='copy'], [class*='actions'], [class*='toolbar'], [data-testid*='action']";
 
+  const thinkingSelector = "[data-testid*='thinking' i], [data-testid*='reasoning' i], [aria-label*='thinking' i], [aria-label*='reasoning' i], [class*='thinking' i], [class*='reasoning' i]";
+  function visibleThinking(node) {
+    let root = node;
+    for (let p = node.parentElement, n = 0; p && n < 5; p = p.parentElement, n++) {
+      const marker = [p.getAttribute("data-testid"), p.getAttribute("data-message-author-role"), typeof p.className === "string" ? p.className : ""].join(" ");
+      if (/(message|response|answer)/i.test(marker)) root = p;
+    }
+    const blocks = [...root.querySelectorAll(thinkingSelector)].filter(el => {
+      const style = getComputedStyle(el);
+      return style.display !== "none" && style.visibility !== "hidden" && el.getClientRects().length > 0;
+    });
+    const leaves = blocks.filter(el => !blocks.some(other => other !== el && other.contains(el)));
+    return [...new Set(leaves.map(el => {
+      const copy = el.cloneNode(true);
+      copy.querySelectorAll("button, [role='button'], svg, [aria-hidden='true']").forEach(x => x.remove());
+      return blocksToMarkdown(copy) || (copy.innerText || "").trim();
+    }).filter(Boolean))].join("\n\n");
+  }
+
   function nodesFor(selector) {
     const all = [...document.querySelectorAll(selector)];
     return all.filter((node, index) => !all.some((other, otherIndex) =>
@@ -48,7 +67,7 @@
     for (const [role, selector] of [["user", config.user], ["assistant", config.assistant]]) {
       for (const node of nodesFor(selector)) {
         if (!node.isConnected || node.closest("nav, header, footer, form, [contenteditable='true']")) continue;
-        const clone = node.cloneNode(true);
+        const thinking = role === "assistant" ? visibleThinking(node) : "";\n        const clone = node.cloneNode(true);\n        clone.querySelectorAll(thinkingSelector).forEach(el => el.remove());
         clone.querySelectorAll(contentNoise).forEach(el => el.remove());
         const text = (clone.innerText || clone.textContent || "").trim();
         if (!text) continue;
@@ -59,7 +78,7 @@
           node.id || null;
         const time = node.querySelector("time[datetime]")?.getAttribute("datetime") ||
           node.getAttribute("data-created-at") || null;
-        entries.push({ node, role, id, text, markdown, createdAt: time, attachments: [...clone.querySelectorAll("img[alt]")].map(img => img.alt).filter(Boolean) });
+        entries.push({ node, role, id, text, markdown, thinking, createdAt: time, attachments: [...clone.querySelectorAll("img[alt]")].map(img => img.alt).filter(Boolean) });
       }
     }
     entries.sort((a, b) => {
@@ -103,7 +122,7 @@
       for (const row of extractRows()) {
         if (messages.has(row.key)) continue;
         const message = { index: row.index, turnId: row.id, messageId: row.id, role: row.role, model: null, markdown: row.markdown, text: row.text, attachments: row.attachments };
-        if (row.createdAt) message.createdAt = row.createdAt;
+        if (row.createdAt) message.createdAt = row.createdAt;\n        if (row.thinking) message.thinking = row.thinking;
         appendExtras(message, visibleExtras(row.node));
         messages.set(row.key, message);
       }
