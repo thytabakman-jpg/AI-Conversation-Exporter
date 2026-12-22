@@ -67,7 +67,9 @@
     for (const [role, selector] of [["user", config.user], ["assistant", config.assistant]]) {
       for (const node of nodesFor(selector)) {
         if (!node.isConnected || node.closest("nav, header, footer, form, [contenteditable='true']")) continue;
-        const thinking = role === "assistant" ? visibleThinking(node) : "";\n        const clone = node.cloneNode(true);\n        clone.querySelectorAll(thinkingSelector).forEach(el => el.remove());
+        const thinking = role === "assistant" ? visibleThinking(node) : "";
+        const clone = node.cloneNode(true);
+        clone.querySelectorAll(thinkingSelector).forEach(el => el.remove());
         clone.querySelectorAll(contentNoise).forEach(el => el.remove());
         const text = (clone.innerText || clone.textContent || "").trim();
         if (!text) continue;
