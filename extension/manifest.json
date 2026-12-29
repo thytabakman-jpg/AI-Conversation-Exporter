@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "AI Conversation Exporter",
-  "version": "1.12.0",
-  "description": "Export ChatGPT and Claude conversations or explicitly capture Google Meet captions locally.",
+  "version": "1.13.0",
+  "description": "Export ChatGPT, Claude, Gemini, Grok, Perplexity and DeepSeek conversations; explicitly capture Google Meet captions locally.",
   "permissions": [
     "activeTab",
     "clipboardWrite",
@@ -49,6 +49,20 @@
       "js": [
         "shared.js",
         "meet.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://gemini.google.com/*",
+        "https://grok.com/*",
+        "https://www.perplexity.ai/*",
+        "https://perplexity.ai/*",
+        "https://chat.deepseek.com/*"
+      ],
+      "js": [
+        "shared.js",
+        "dom-platforms.js"
       ],
       "run_at": "document_idle"
     }

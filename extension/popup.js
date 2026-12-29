@@ -124,8 +124,8 @@ $("#cancel").addEventListener("click", async () => {
 (async () => {
   try {
     const tab = await getActiveTab();
-    if (!/^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai|meet\.google\.com)\//.test(tab.url || "")) {
-      throw new Error("The active tab is not ChatGPT, Claude or Google Meet.");
+    if (!/^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai|gemini\.google\.com|grok\.com|www\.perplexity\.ai|perplexity\.ai|chat\.deepseek\.com|meet\.google\.com)\//.test(tab.url || "")) {
+      throw new Error("The active tab is not a supported conversation or Google Meet page.");
     }
     const current = tab.url.split(/[?#]/, 1)[0];
     expectedConversation = current;

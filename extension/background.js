@@ -4,7 +4,7 @@ const jobs = new Map();
 const formats = new Set(["markdown", "transfer", "json", "text"]);
 const mimeTypes = new Set(["text/markdown;charset=utf-8", "text/plain;charset=utf-8", "application/json;charset=utf-8"]);
 const pathOf = url => (url || "").split(/[?#]/, 1)[0];
-const supported = url => /^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai|meet\.google\.com)\//.test(url);
+const supported = url => /^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai|gemini\.google\.com|grok\.com|www\.perplexity\.ai|perplexity\.ai|chat\.deepseek\.com|meet\.google\.com)\//.test(url);
 const popupUrl = chrome.runtime.getURL("popup.html");
 const offscreenUrl = chrome.runtime.getURL("offscreen.html");
 let heartbeat, blobUsers = 0, blobQueue = Promise.resolve();
