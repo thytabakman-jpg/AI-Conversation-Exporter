@@ -124,7 +124,8 @@
       for (const row of extractRows()) {
         if (messages.has(row.key)) continue;
         const message = { index: row.index, turnId: row.id, messageId: row.id, role: row.role, model: null, markdown: row.markdown, text: row.text, attachments: row.attachments };
-        if (row.createdAt) message.createdAt = row.createdAt;\n        if (row.thinking) message.thinking = row.thinking;
+        if (row.createdAt) message.createdAt = row.createdAt;
+        if (row.thinking) message.thinking = row.thinking;
         appendExtras(message, visibleExtras(row.node));
         messages.set(row.key, message);
       }
