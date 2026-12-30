@@ -1,3 +1,6 @@
+// AI navigation: shared extraction, formatting, traversal, diagnostics and
+// adapter registration live here. Platform-specific DOM selectors belong to
+// their adapters; inspect callers before changing a shared helper contract.
 // Shared helpers for the per-site content scripts (chatgpt.js, claude.js).
 // Content scripts listed together in the manifest share one isolated world, so
 // the site adapters read these helpers from globalThis.ChatExport.
