@@ -1,4 +1,21 @@
 /* Synthetic regression checks. No browser credentials or live network. */
+/*
+ * AI navigation map
+ * Purpose: deterministic, synthetic regression coverage without browser credentials
+ * or live network access. Execute: node tests/export.test.js
+ *
+ * Structure:
+ *   runTests(source) owns fixtures, mocks, and named scenario checks.
+ *   Each await test(label, callback) is an independent, searchable assertion group.
+ *   Scenarios cover ChatGPT/Claude branch selection and DOM fallback, export
+ *   formats and metadata, security boundaries, cancellation, popup/background
+ *   handoff, visual recovery, offscreen Blob lifecycle, and Meet captions.
+ *   The bottom entry point loads sources, checks JavaScript syntax and the
+ *   extension manifest, executes tests, and prints PASS lines.
+ *
+ * Find a regression by its descriptive test label; preserve those labels when
+ * reorganizing tests so historical failure reports remain searchable.
+ */
 "use strict";
 
 async function runTests(source) {
