@@ -47,6 +47,7 @@ function applyJobStatus(status) {
     $("#progress").value = status.progress.completed;
   }
   setStatus(status.message, status.state === "error" || status.state === "partial");
+  if (status.state === "complete" || status.state === "partial") void refreshHistory();
 }
 function jobRequest(type, settings) {
   return chrome.runtime.sendMessage({ type, tabId: activeTabId, conversation: expectedConversation, settings });
@@ -109,6 +110,54 @@ async function run(action, useDefaults = false) {
   }
 }
 
+
+// Export preferences and history are stored locally; transcript text is never saved.
+const preferenceIds = ["format", "loadAll", "timestamps", "recoverVisuals"];
+let preferencesReady = false;
+async function loadPreferences() {
+  const data = await chrome.storage.local.get("exportPreferences");
+  const saved = data.exportPreferences || {};
+  for (const id of preferenceIds) {
+    const control = $("#" + id);
+    if (!(id in saved)) continue;
+    if (control.type === "checkbox") control.checked = Boolean(saved[id]);
+    else if ([...control.options].some(o => o.value === saved[id])) control.value = saved[id];
+  }
+  preferencesReady = true;
+}
+for (const id of preferenceIds) {
+  $("#" + id).addEventListener("change", async () => {
+    if (!preferencesReady) return;
+    const preferences = Object.fromEntries(preferenceIds.map(key => {
+      const element = $("#" + key);
+      return [key, element.type === "checkbox" ? element.checked : element.value];
+    }));
+    await chrome.storage.local.set({exportPreferences: preferences});
+  });
+}
+async function refreshHistory() {
+  const data = await chrome.storage.local.get("exportHistory");
+  const entries = Array.isArray(data.exportHistory) ? data.exportHistory : [];
+  const root = $("#historyList");
+  root.replaceChildren();
+  if (!entries.length) { root.textContent = "No exports recorded yet."; return; }
+  for (const item of entries.slice(0, 10)) {
+    const p = document.createElement("p");
+    const date = new Date(item.exportedAt);
+    const label = Number.isNaN(date.getTime()) ? "Unknown date" : date.toLocaleString();
+    p.textContent = (item.platform || "AI") + ": " + (item.title || "Conversation") +
+      " · " + label + " · " + (item.captured || 0) + " messages" +
+      (item.missing ? " · " + item.missing + " known missing" : "");
+    root.append(p);
+  }
+}
+$("#clearHistory").addEventListener("click", async () => {
+  if (!confirm("Clear the local export history? Downloaded files will remain unchanged.")) return;
+  await chrome.storage.local.remove("exportHistory");
+  await refreshHistory();
+});
+void refreshHistory();
+
 $("#download").addEventListener("click", () => run("download", true));
 $("#downloadOptions").addEventListener("click", () => run("download"));
 $("#copy").addEventListener("click", () => run("copy"));
@@ -123,6 +172,7 @@ $("#cancel").addEventListener("click", async () => {
 
 (async () => {
   try {
+    await loadPreferences();
     const tab = await getActiveTab();
     if (!/^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai|gemini\.google\.com|grok\.com|www\.perplexity\.ai|perplexity\.ai|chat\.deepseek\.com|meet\.google\.com)\//.test(tab.url || "")) {
       throw new Error("The active tab is not a supported conversation or Google Meet page.");
