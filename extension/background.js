@@ -1,7 +1,7 @@
 // Background job coordination. Transcript data is never persisted.
 "use strict";
 const jobs = new Map();
-const formats = new Set(["markdown", "transfer", "json", "text"]);
+const formats = new Set(["markdown", "transfer", "json", "text", "bundle"]);
 const mimeTypes = new Set(["text/markdown;charset=utf-8", "text/plain;charset=utf-8", "application/json;charset=utf-8"]);
 const pathOf = url => (url || "").split(/[?#]/, 1)[0];
 const supported = url => /^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai|gemini\.google\.com|grok\.com|www\.perplexity\.ai|perplexity\.ai|chat\.deepseek\.com|meet\.google\.com)\//.test(url);
@@ -90,6 +90,18 @@ async function perform(job, settings) {
     job.downloadId = await chrome.downloads.download({ url, filename: result.filename, saveAs: false });
     if (job.cancelled) chrome.downloads.cancel(job.downloadId).catch(() => {});
     await waitForDownload(job.downloadId);
+    if (result.receipt && typeof result.receipt === "object") {
+      try {
+        const key = "exportHistory";
+        const stored = await chrome.storage.local.get(key);
+        const history = Array.isArray(stored[key]) ? stored[key] : [];
+        const entry = { ...result.receipt, url: job.conversation,
+          exportedAt: new Date().toISOString(), format: settings.format, filename: result.filename };
+        const previous = history.find(item => item.url === entry.url);
+        entry.previousExportAt = previous?.exportedAt || null;
+        await chrome.storage.local.set({ [key]: [entry, ...history.filter(item => item.url !== entry.url)].slice(0, 200) });
+      } catch (_) { /* A completed download is not invalidated by optional history storage. */ }
+    }
     const warnings = result.warnings?.length ? " Warning: " + result.warnings.join(" ") : " Selected path checked; rich content may be omitted.";
     const dates = result.timestampsRequested ? " " + result.timestamps + "/" + result.count + " timestamps found." : "";
     publish(job, result.missing || result.warnings?.length ? "partial" : "complete", result.count + " messages downloaded." + dates + warnings);
