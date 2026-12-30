@@ -39,6 +39,7 @@
           <option value="markdown">Markdown (.md)</option>
           <option value="transfer">Transfer Markdown (.md)</option>
           <option value="json">JSON (.json)</option>
+          <option value="bundle">Archive bundle (.json, Markdown + structured data + receipt)</option>
           <option value="text">Plain text (.txt)</option>
         </select>
         <label class="check"><input id="loadAll" type="checkbox" checked> Include all messages</label>
@@ -51,6 +52,11 @@
           <button id="console" type="button" disabled>Developer console</button>
         </div>
       </section>
+    </details>
+    <details id="history"><summary>Recent exports</summary>
+      <p class="hint">Only export metadata is stored locally, not transcript contents.</p>
+      <div id="historyList" role="status">No exports recorded yet.</div>
+      <button id="clearHistory" type="button">Clear export history</button>
     </details>
     <progress id="progress" max="1" value="0" hidden></progress>
     <p id="status" role="status" aria-live="polite"></p>
