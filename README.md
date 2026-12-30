@@ -23,9 +23,7 @@ A local-only Chrome extension that exports the conversation currently open on
 `perplexity.ai`, or `chat.deepseek.com`. It supports Markdown, JSON, plain text,
 a local transfer package, per-message timestamps where available, clipboard
 output, and DevTools console output. ChatGPT and Claude use their existing
-conversation-data adapters. Gemini, Grok, Perplexity, and DeepSeek use local DOM
-extraction with explicit completeness warnings; their export is limited to
-content rendered by the signed-in page.
+conversation-data adapters. Gemini, Grok, Perplexity, and DeepSeek attempt experimental structured-history retrieval with DOM fallback. Their structured endpoints have not been qualified against live browser sessions, and completeness remains unverified.
 
 ## Quick orientation
 
@@ -86,15 +84,11 @@ context.
 
 ### Gemini, Grok, Perplexity and DeepSeek
 
-These adapters read message text and supported visible markup from the open
-conversation page. They make no platform API requests and do not access hidden
-application state. With **Load every virtualized message** enabled, the
-extension scrolls the conversation from the top to collect messages as they
-render, then restores the original scroll position. Export status is always
-marked as DOM extraction with unverified server completeness. Collapsed,
-unloaded, or interactive content can be missing, and page layout changes can
-require adapter updates. Review each export before treating it as a complete
-archive.
+These adapters attempt experimental structured-history retrieval on full exports.
+When the endpoint or schema cannot be validated, the exporter falls back to
+rendered DOM collection. Gemini uses a page-world bridge to keep session
+parameters in the page. Neither synthetic tests nor a successful download
+prove that the complete server-side history was captured. Review warnings.
 
 ## Standalone fallback
 
@@ -127,7 +121,7 @@ Markdown and text display the browser's local time zone. JSON retains UTC `creat
 ## Limitations
 
 - ChatGPT's DOM is not a public API and may change.
-- Gemini, Grok, Perplexity, and DeepSeek exports read rendered page content only. They cannot verify server-side history completeness, and site layout changes may break selectors.
+- Gemini, Grok, Perplexity, and DeepSeek use experimental structured retrieval with DOM fallback; their server-side completeness remains unverified and site changes may break extraction.
 - Complete message export and timestamps rely on an undocumented ChatGPT
   metadata endpoint. If that endpoint changes, the extension falls back to DOM
   extraction, which may only include currently mounted messages.
@@ -165,7 +159,7 @@ downloads API documentation:
 
 ## Regression tests
 
-Run `node tests/export.test.js` using Node.js 20 or newer from the repository root. The synthetic tests cover selected paths, missing data, whitespace, attachment notices, output formats, cancellation, and standalone ordering. They do not access any real conversation, account or network. The suite now contains 61 checks, including privacy filtering, attachment payload exclusion, Unicode and large-transcript rendering, timestamp opt-out and concurrent/cancelled export recovery. These tests exercise synthetic JavaScript fixtures; passing them does not qualify Chrome extension messaging, popup downloads, clipboard permissions or either live site's current DOM/API.
+Run `node tests/export.test.js` using Node.js 20 or newer from the repository root. The synthetic tests cover selected paths, missing data, whitespace, attachment notices, output formats, cancellation, and standalone ordering. They do not access any real conversation, account or network. The suite has expanded beyond its original 61 checks, including privacy filtering, attachment payload exclusion, Unicode and large-transcript rendering, timestamp opt-out and concurrent/cancelled export recovery. These tests exercise synthetic JavaScript fixtures; passing them does not qualify Chrome extension messaging, popup downloads, clipboard permissions or either live site's current DOM/API.
 
 ### 1.6.0 architecture and safety
 
@@ -208,3 +202,14 @@ Google Meet: join a call, obtain participant permission, enable live captions, o
 ### 1.11.1 candidate — local interrupted capture recovery
 
 Explicitly started Google Meet captures checkpoint to extension-local storage roughly once per second and on Stop; they persist across tab reloads/browser restarts until manually cleared. Open the same Meet URL, open the extension, refresh the saved list and select a capture. Recovery never resumes capture automatically. Concurrent captures use separate IDs. Storage is not encrypted by the extension; avoid sensitive capture on shared devices and clear after verified download. Browser quota, crash timing, missing captions and selector changes can still cause gaps; storage errors are displayed. The storage permission is new. No transcript contents are transmitted by this feature. Real Chrome/Meet testing remains required.
+
+## 1.17.0 archive and usability improvements
+
+- **Archive bundle (.json)** contains Markdown, structured conversation data and an export receipt in one self-contained file. It is not a ZIP archive.
+- Filenames include the platform, title and UTC export date, plus partial status when known.
+- Export preferences persist locally in Chrome storage.
+- The popup lists the last ten exports; up to 200 per-conversation metadata records are retained locally, without storing transcript text. Clearing history does not delete downloads.
+- Export receipts include captured/discovered message counts, known missing entries, extraction source and warnings. No source can certify inaccessible messages or alternate branches.
+- The four experimental structured adapters still require authenticated live-browser qualification. Synthetic tests are not a release certification.
+
+For installation instructions see [INSTALL.md](INSTALL.md).
