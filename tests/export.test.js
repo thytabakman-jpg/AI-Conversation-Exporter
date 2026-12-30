@@ -663,8 +663,8 @@ async function runTests(source) {
       global,{hostname:"chat.deepseek.com",pathname:"/chat/s/12345678-1234-1234-1234-123456789012",origin:"https://chat.deepseek.com"},
       fetch,{timeout:()=>({})});
     const result=await global.ChatExportStructuredHistory.collect();
-    check(result?.messages?.[0]?.text==="first\\nsecond" &&
-      result.messages[1].text==="third\\nfourth", "structured array text missing");
+    check(result?.messages?.[0]?.text==="first\nsecond" &&
+      result.messages[1].text==="third\nfourth", "structured array text missing");
   });
   return results;
 }
