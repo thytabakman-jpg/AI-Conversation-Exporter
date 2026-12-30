@@ -666,6 +666,26 @@ async function runTests(source) {
     check(result?.messages?.[0]?.text==="first\nsecond" &&
       result.messages[1].text==="third\nfourth", "structured array text missing");
   });
+  await test("Gemini bridge normalizes verified page-world turns", async () => {
+    const listeners = new Map();
+    const window = {
+      addEventListener:(type,fn)=>listeners.set(type,fn),
+      removeEventListener:(type,fn)=>{if(listeners.get(type)===fn)listeners.delete(type);},
+      postMessage:message=>{
+        if(message.direction!=="request")return;
+        const data={channel:message.channel,direction:"response",requestId:message.requestId,
+          turns:[{user:"prompt",assistant:"response"}]};
+        Promise.resolve().then(()=>listeners.get("message")?.({source:window,origin:"https://gemini.google.com",data}));
+      }
+    };
+    const global={ChatExport:{buildResult:messages=>({messages})}};
+    const crypto={randomUUID:()=> "12345678-1234-1234-1234-123456789012"};
+    const location={hostname:"gemini.google.com",pathname:"/app/7703f71cf4997935",origin:"https://gemini.google.com"};
+    new Function("globalThis","location","window","crypto",source["structured-history.js"])(global,location,window,crypto);
+    const result=await global.ChatExportStructuredHistory.collect();
+    check(result?.messages?.length===2 && result.messages[0].text==="prompt" &&
+      result.messages[1].text==="response","Gemini response normalization failed");
+  });
   return results;
 }
 
@@ -674,7 +694,7 @@ if (typeof require !== "undefined" && require.main === module) {
   const fs = require("node:fs");
   const path = require("node:path");
   const root = path.join(__dirname, "..");
-  const sources = Object.fromEntries(["chatgpt.js", "claude.js", "shared.js", "standalone-console.js", "popup.js", "background.js", "offscreen.js", "meet.js", "dom-platforms.js", "structured-history.js", "dom-core.js"].map(name => [name, fs.readFileSync(path.join(root, name === "standalone-console.js" ? name : "extension/" + name), "utf8")]));
+  const sources = Object.fromEntries(["chatgpt.js", "claude.js", "shared.js", "standalone-console.js", "popup.js", "background.js", "offscreen.js", "meet.js", "dom-platforms.js", "structured-history.js", "gemini-page.js", "dom-core.js"].map(name => [name, fs.readFileSync(path.join(root, name === "standalone-console.js" ? name : "extension/" + name), "utf8")]));
   for (const source of Object.values(sources)) new Function(source);
   JSON.parse(fs.readFileSync(path.join(root, "extension", "manifest.json"), "utf8"));
   runTests(sources).then(names => { for (const name of names) console.log("PASS", name); console.log(names.length + " tests passed."); }).catch(error => { console.error(error); process.exitCode = 1; });
