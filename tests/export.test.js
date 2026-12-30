@@ -606,6 +606,33 @@ async function runTests(source) {
     new Function("globalThis", "location", source["dom-core.js"])(empty, { hostname: "example.com" });
     check(register.length === 1, "collector registered without a platform config");
   });
+  await test("Grok structured history retains ordered role-bearing messages", async () => {
+    const calls = [];
+    const global = { ChatExport: { buildResult: (messages, expected, displayed, warnings, source) => ({messages, expected, displayed, warnings, source}) } };
+    const fetch = async (url, options) => {
+      calls.push({url, options});
+      return response(url.includes("response-node") ? {responseNodes:[{responseId:"response-0001"},{responseId:"response-0002"}]} :
+        {responses:[{responseId:"response-0002",sender:"assistant",message:"answer"},
+          {responseId:"response-0001",sender:"human",message:"question"}]});
+    };
+    new Function("globalThis","location","fetch","AbortSignal",source["structured-history.js"])(
+      global,{hostname:"grok.com",pathname:"/chat/12345678-1234-1234-1234-123456789012",origin:"https://grok.com"},
+      fetch,{timeout:()=>({})});
+    const result = await global.ChatExportStructuredHistory.collect();
+    check(result.messages.length === 2 && result.messages[0].text === "question" &&
+      result.messages[1].text === "answer" && result.source === "metadata", "Grok response order or roles wrong");
+    check(calls.length === 2 && calls.every(c => c.options.credentials === "include"), "unexpected network scope");
+  });
+  await test("Structured retrieval rejects missing messages and falls back", async () => {
+    const global = {ChatExport:{buildResult:()=>{throw Error("invalid structured result")}}};
+    const fetch = async url => response(url.includes("response-node") ?
+      {responseNodes:[{responseId:"response-0001"},{responseId:"response-0002"}]} :
+      {responses:[{responseId:"response-0001",sender:"human",message:"only one"}]});
+    new Function("globalThis","location","fetch","AbortSignal",source["structured-history.js"])(
+      global,{hostname:"grok.com",pathname:"/chat/12345678-1234-1234-1234-123456789012",origin:"https://grok.com"},
+      fetch,{timeout:()=>({})});
+    check(await global.ChatExportStructuredHistory.collect() === null, "incomplete structured inventory accepted");
+  });
   return results;
 }
 
@@ -614,7 +641,7 @@ if (typeof require !== "undefined" && require.main === module) {
   const fs = require("node:fs");
   const path = require("node:path");
   const root = path.join(__dirname, "..");
-  const sources = Object.fromEntries(["chatgpt.js", "claude.js", "shared.js", "standalone-console.js", "popup.js", "background.js", "offscreen.js", "meet.js", "dom-platforms.js", "dom-core.js"].map(name => [name, fs.readFileSync(path.join(root, name === "standalone-console.js" ? name : "extension/" + name), "utf8")]));
+  const sources = Object.fromEntries(["chatgpt.js", "claude.js", "shared.js", "standalone-console.js", "popup.js", "background.js", "offscreen.js", "meet.js", "dom-platforms.js", "structured-history.js", "dom-core.js"].map(name => [name, fs.readFileSync(path.join(root, name === "standalone-console.js" ? name : "extension/" + name), "utf8")]));
   for (const source of Object.values(sources)) new Function(source);
   JSON.parse(fs.readFileSync(path.join(root, "extension", "manifest.json"), "utf8"));
   runTests(sources).then(names => { for (const name of names) console.log("PASS", name); console.log(names.length + " tests passed."); }).catch(error => { console.error(error); process.exitCode = 1; });
