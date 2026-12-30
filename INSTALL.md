@@ -15,7 +15,7 @@ To update, download and extract the latest repository ZIP to the same permanent 
 
 ChatGPT, Claude, Gemini, Grok, Perplexity, DeepSeek and opt-in Google Meet captions.
 
-ChatGPT and Claude have structured-history retrieval with DOM fallback. Gemini, Grok, Perplexity and DeepSeek currently use DOM collection; long, unloaded or collapsed content may be missing. An export warning is not proof that all messages were recovered. The richer retrieval upgrade is under development.
+ChatGPT and Claude have structured-history retrieval with DOM fallback. Grok, Perplexity and DeepSeek now attempt experimental same-origin structured-history retrieval on full exports, then fall back to DOM collection when endpoints or response formats cannot be validated. Gemini currently uses DOM collection. These paths have synthetic coverage but have not been validated in live browsers. Long, unloaded, branched or collapsed content may still be missing. An export warning is not proof that all messages were recovered.
 
 ## Privacy and security
 
