@@ -4,6 +4,17 @@
 
 Start with [README.md](README.md) and [Knowledge Web.md](Knowledge%20Web.md). Use the Knowledge Web to find the smallest relevant authoritative file, then inspect its actual source, linked owners and verification evidence. Do not treat this onboarding file as a substitute for specifications or earlier conversation history.
 
+## Agent workflow
+
+1. Identify the user's requested behaviour and the specific platform or output format.
+2. Use the [Knowledge Web](Knowledge%20Web.md) to locate the owner; confirm against [extension/manifest.json](extension/manifest.json) and actual source.
+3. Separate current implementation from historical notes in [RUNNING_NOTES.md](RUNNING_NOTES.md).
+4. Preserve unrelated behaviours, security restrictions and the original project's attribution.
+5. Run `node tests/export.test.js` when JavaScript, manifest or tests change; report any unavailable browser verification explicitly.
+6. State what was changed, committed, tested and still unverified as separate facts.
+
+**Self-check:** Can another AI trace each claim to source or a named test without relying on this guide as evidence? If not, add the missing link or qualification.
+
 ## Task-specific context
 - [RUNNING_NOTES.md](RUNNING_NOTES.md): Current maintenance notes.
 - [extension/](extension/): Chrome extension implementation.
