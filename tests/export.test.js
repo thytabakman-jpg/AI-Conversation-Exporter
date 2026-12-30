@@ -476,7 +476,7 @@ async function runTests(source) {
   await test("Primary popup download uses compact defaults independently of advanced options", async () => {
     const nodes=new Map();const element=id=>{if(!nodes.has(id))nodes.set(id,{disabled:true,style:{},value:"json",checked:true,addEventListener(event,fn){this[event]=fn;}});return nodes.get(id);};
     let query;
-    const chrome={tabs:{query:async()=>[{id:1,url:"https://chatgpt.com/c/synthetic"}],sendMessage:async()=>({turns:1,loaded:1,site:"ChatGPT"})},runtime:{onMessage:{addListener(){}},sendMessage:async m=>{if(m.type==="export-job-start")query=m;return {ok:true};}}};
+    const chrome={storage:{local:{get:async()=>({}),set:async()=>{},remove:async()=>{}}},tabs:{query:async()=>[{id:1,url:"https://chatgpt.com/c/synthetic"}],sendMessage:async()=>({turns:1,loaded:1,site:"ChatGPT"})},runtime:{onMessage:{addListener(){}},sendMessage:async m=>{if(m.type==="export-job-start")query=m;return {ok:true};}}};
     new Function("document","chrome",source["popup.js"])({querySelector:element},chrome);
     for(let i=0;i<20;i++)await Promise.resolve();
     await element("#download").click();
