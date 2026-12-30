@@ -579,6 +579,33 @@ async function runTests(source) {
     check((await adapter.collect()).messages[0].text==="Hello world","restored text changed");
     await send("meet-capture-clear");check(!Object.keys(store).length,"local deletion failed");await rejects(()=>adapter.collect());
   });
+  await test("DOM platform configuration covers four providers and both Perplexity hosts", async () => {
+    const expected = {
+      "gemini.google.com": "Gemini", "grok.com": "Grok",
+      "perplexity.ai": "Perplexity", "www.perplexity.ai": "Perplexity",
+      "chat.deepseek.com": "DeepSeek"
+    };
+    for (const [hostname, name] of Object.entries(expected)) {
+      const sandbox = {};
+      new Function("globalThis", "location", source["dom-platforms.js"])(sandbox, { hostname });
+      check(sandbox.ChatExportDomConfig?.name === name, hostname + " adapter not selected");
+      check(sandbox.ChatExportDomConfig?.user && sandbox.ChatExportDomConfig?.assistant, hostname + " role selectors absent");
+    }
+    const unknown = {};
+    new Function("globalThis", "location", source["dom-platforms.js"])(unknown, { hostname: "example.com" });
+    check(!unknown.ChatExportDomConfig, "unknown host received adapter");
+  });
+  await test("DOM collector registers only configured platforms", async () => {
+    const register = [];
+    const sandbox = { ChatExport: { register: adapter => register.push(adapter) } };
+    const environment = { hostname: "grok.com" };
+    new Function("globalThis", "location", source["dom-platforms.js"])(sandbox, environment);
+    new Function("globalThis", "location", source["dom-core.js"])(sandbox, environment);
+    check(register.length === 1 && register[0].name === "Grok", "collector failed to register Grok");
+    const empty = { ChatExport: sandbox.ChatExport };
+    new Function("globalThis", "location", source["dom-core.js"])(empty, { hostname: "example.com" });
+    check(register.length === 1, "collector registered without a platform config");
+  });
   return results;
 }
 
@@ -587,7 +614,7 @@ if (typeof require !== "undefined" && require.main === module) {
   const fs = require("node:fs");
   const path = require("node:path");
   const root = path.join(__dirname, "..");
-  const sources = Object.fromEntries(["chatgpt.js", "claude.js", "shared.js", "standalone-console.js", "popup.js", "background.js", "offscreen.js", "meet.js"].map(name => [name, fs.readFileSync(path.join(root, name === "standalone-console.js" ? name : "extension/" + name), "utf8")]));
+  const sources = Object.fromEntries(["chatgpt.js", "claude.js", "shared.js", "standalone-console.js", "popup.js", "background.js", "offscreen.js", "meet.js", "dom-platforms.js", "dom-core.js"].map(name => [name, fs.readFileSync(path.join(root, name === "standalone-console.js" ? name : "extension/" + name), "utf8")]));
   for (const source of Object.values(sources)) new Function(source);
   JSON.parse(fs.readFileSync(path.join(root, "extension", "manifest.json"), "utf8"));
   runTests(sources).then(names => { for (const name of names) console.log("PASS", name); console.log(names.length + " tests passed."); }).catch(error => { console.error(error); process.exitCode = 1; });
