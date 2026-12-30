@@ -1,5 +1,14 @@
 # Running Notes
 
+> **Reading guide (current versus historical).** This file is a chronological engineering record, not the authoritative current feature inventory. Start with [README.md](README.md) for supported sites, installation, formats, and limitations; [Knowledge Web.md](Knowledge%20Web.md) for source ownership; and [extension/manifest.json](extension/manifest.json) for currently declared permissions and content-script matches. Earlier entries describe implementation at that time, not necessarily present behaviour. Verify current claims against source and tests before acting.
+
+## How to use these notes
+
+1. **Understand the product:** read the README's current feature and limitation sections.
+2. **Locate an implementation:** follow the Knowledge Web's ownership map, then inspect the source file.
+3. **Investigate a regression:** find the relevant historical note here, confirm it still applies, and check the synthetic regression suite.
+4. **Make a change:** treat historical observations as evidence, not instructions that override the current implementation.
+
 ## Goal
 
 Export all user and assistant messages from the currently open ChatGPT web
