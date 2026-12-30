@@ -15,7 +15,7 @@
     if (typeof direct === "string" && direct.trim()) return direct;
     if (Array.isArray(direct)) {
       const parts = direct.map(p => typeof p === "string" ? p : p?.text ?? p?.content ?? "");
-      if (parts.every(p => typeof p === "string") && parts.some(p => p.trim())) return parts.join("\\n");
+      if (parts.every(p => typeof p === "string") && parts.some(p => p.trim())) return parts.join("\n");
     }
     const fragments = Array.isArray(raw?.fragments) ? raw.fragments : Array.isArray(raw?.outputChunks) ? raw.outputChunks : [];
     return fragments.filter(f => !/thinking|reasoning/i.test(f?.type || f?.channel || ""))
