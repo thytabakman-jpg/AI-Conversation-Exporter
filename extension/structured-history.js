@@ -50,7 +50,10 @@
     const id = idFromPath(/^\/(?:chat|c)\/([a-zA-Z0-9_-]+)/);
     if (!safeId(id)) return null;
     const nodes = await request("/rest/app-chat/conversations/" + id + "/response-node?includeThreads=true");
-    const responseIds = (nodes.responseNodes || []).map(n => n.responseId).filter(safeId);
+    const responseNodes = nodes.responseNodes || [];
+    if (!Array.isArray(responseNodes) || responseNodes.some(n => !safeId(n?.responseId))) return null;
+    const responseIds = responseNodes.map(n => n.responseId);
+    if (new Set(responseIds).size !== responseIds.length) return null;
     if (!responseIds.length || responseIds.length > 20000) return null;
     const data = await request("/rest/app-chat/conversations/" + id + "/load-responses", {
       method: "POST", body: JSON.stringify({ responseIds })
@@ -58,7 +61,7 @@
     const raw = data.responses;
     if (!Array.isArray(raw) || raw.length !== responseIds.length) return null;
     const byId = new Map(raw.map(item => [item.responseId, item]));
-    if (byId.size !== responseIds.length) return null;
+    if (byId.size !== responseIds.length || responseIds.some(id => !byId.has(id))) return null;
     return normalize(responseIds.map(responseId => byId.get(responseId)));
   }
   async function deepseek() {
