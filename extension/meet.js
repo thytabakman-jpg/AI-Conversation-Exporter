@@ -1,3 +1,6 @@
+// AI navigation: explicit capture lifecycle, caption observation, checkpoint
+// persistence, restoration and cleanup. Capture remains opt-in; restoration
+// must not silently resume recording. Check the Meet regression scenarios.
 // Local, opt-in capture of visible Google Meet captions. No audio or network.
 (() => {
   "use strict";
