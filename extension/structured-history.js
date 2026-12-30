@@ -49,6 +49,33 @@
     if (!data || typeof data !== "object") throw Error("Unexpected structured response");
     return data;
   }
+  async function gemini() {
+    if (host !== "gemini.google.com") return null;
+    const id = idFromPath(/^\/app\/([a-f0-9]{16})\b/i);
+    if (!id) return null;
+    const requestId = "r" + crypto.randomUUID().replace(/-/g, "");
+    const channel = "CHAT_EXPORT_GEMINI_V1";
+    const turns = await new Promise(resolve => {
+      const timeout = setTimeout(() => { window.removeEventListener("message", receive); resolve(null); }, 18000);
+      function receive(event) {
+        if (event.source !== window || event.origin !== location.origin ||
+            event.data?.channel !== channel || event.data?.direction !== "response" ||
+            event.data?.requestId !== requestId) return;
+        clearTimeout(timeout);
+        window.removeEventListener("message", receive);
+        resolve(event.data.turns);
+      }
+      window.addEventListener("message", receive);
+      window.postMessage({channel, direction:"request", requestId, id}, location.origin);
+    });
+    if (!Array.isArray(turns) || !turns.length || turns.length > 20000) return null;
+    const raw = [];
+    for (const turn of turns) {
+      if (typeof turn?.user !== "string" || typeof turn?.assistant !== "string") return null;
+      raw.push({role:"user", content:turn.user}, {role:"assistant", content:turn.assistant});
+    }
+    return normalize(raw);
+  }
   async function grok() {
     if (host !== "grok.com") return null;
     const id = idFromPath(/^\/(?:chat|c)\/([a-zA-Z0-9_-]+)/);
@@ -107,7 +134,8 @@
   globalThis.ChatExportStructuredHistory = {
     async collect() {
       try {
-        const messages = await (host === "grok.com" ? grok() :
+        const messages = await (host === "gemini.google.com" ? gemini() :
+          host === "grok.com" ? grok() :
           host === "chat.deepseek.com" ? deepseek() :
           host.endsWith("perplexity.ai") ? perplexity() : Promise.resolve(null));
         if (!messages?.length) return null;
