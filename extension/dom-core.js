@@ -91,6 +91,12 @@
     return { turns: rows.length, loaded: rows.length };
   }
   async function collect({ loadAll }) {
+    // Prefer validated structured records for full exports; fall back to the
+    // existing rendered-page scan when an endpoint or schema is unavailable.
+    if (loadAll && globalThis.ChatExportStructuredHistory?.collect) {
+      const structured = await globalThis.ChatExportStructuredHistory.collect();
+      if (structured?.messages?.length) return structured;
+    }
     const first = extractRows();
     if (!first.length) throw new Error("No " + config.name + " conversation messages were recognized. Check that a conversation is open and reload the tab.");
     const messages = new Map();
