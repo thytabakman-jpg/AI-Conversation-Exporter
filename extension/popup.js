@@ -33,8 +33,20 @@ function setBusy(value) {
   $("#cancel").hidden = !busy;
 }
 
+function explainError(message) {
+  const value = String(message || "Export failed.");
+  if (/HTTP 401|HTTP 403|unauthorized|authentication required/i.test(value))
+    return "Session authentication failed. Sign in to the AI service, refresh the conversation tab and retry.";
+  if (/HTTP 429|rate limit/i.test(value))
+    return "The service is rate limiting requests. Wait a few minutes before retrying.";
+  if (/conversation changed/i.test(value))
+    return "The conversation changed during export. Reopen the exporter on the original conversation.";
+  if (/no exportable messages|no conversation turns/i.test(value))
+    return "No messages were captured. Open an existing conversation, reload the tab and try the full export.";
+  return value;
+}
 function setStatus(message, error = false) {
-  $("#status").textContent = message;
+  $("#status").textContent = error ? explainError(message) : message;
   $("#status").style.color = error ? "var(--error)" : "";
 }
 
@@ -147,7 +159,8 @@ async function refreshHistory() {
     const label = Number.isNaN(date.getTime()) ? "Unknown date" : date.toLocaleString();
     p.textContent = (item.platform || "AI") + ": " + (item.title || "Conversation") +
       " · " + label + " · " + (item.captured || 0) + " messages" +
-      (item.missing ? " · " + item.missing + " known missing" : "");
+      (item.missing ? " · " + item.missing + " known missing" : "") +
+      (item.previousExportAt ? " · updated export" : " · first recorded export");
     root.append(p);
   }
 }
