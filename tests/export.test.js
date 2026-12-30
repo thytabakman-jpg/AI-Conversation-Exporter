@@ -686,6 +686,16 @@ async function runTests(source) {
     check(result?.messages?.length===2 && result.messages[0].text==="prompt" &&
       result.messages[1].text==="response","Gemini response normalization failed");
   });
+  await test("Archive bundle contains readable Markdown, structured JSON and a receipt", async () => {
+    const r = await sharedHarness(sample()).call({type:"chat-export-run",format:"bundle",loadAll:true});
+    check(r.ok && r.filename.endsWith(" Archive.json") && r.receipt?.captured===r.count,
+      "archive export metadata invalid");
+    const bundle = JSON.parse(r.content);
+    check(bundle.schema==="ai-conversation-archive-v1" &&
+      bundle.markdown.includes("# ") &&
+      bundle.structured.messages.length===r.count &&
+      bundle.receipt.captured===r.count,"archive content incomplete");
+  });
   return results;
 }
 
