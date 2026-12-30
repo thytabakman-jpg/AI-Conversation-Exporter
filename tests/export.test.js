@@ -633,6 +633,26 @@ async function runTests(source) {
       fetch,{timeout:()=>({})});
     check(await global.ChatExportStructuredHistory.collect() === null, "incomplete structured inventory accepted");
   });
+  await test("DeepSeek structured fragments preserve request and response content", async () => {
+    const global = {ChatExport:{buildResult:(messages,expected,displayed,warnings,source)=>({messages,source})}};
+    const fetch = async () => response({data:{biz_data:{cache_control:"REPLACE",chat_messages:[
+      {id:"msg-00000001",role:"user",fragments:[{type:"REQUEST",content:"hello"}]},
+      {id:"msg-00000002",role:"assistant",fragments:[{type:"RESPONSE",content:"world"}]}
+    ]}}});
+    new Function("globalThis","location","fetch","AbortSignal",source["structured-history.js"])(
+      global,{hostname:"chat.deepseek.com",pathname:"/a/chat/s/12345678-1234-1234-1234-123456789012",origin:"https://chat.deepseek.com"},
+      fetch,{timeout:()=>({})});
+    const result = await global.ChatExportStructuredHistory.collect();
+    check(result?.messages?.map(m=>m.text).join("|")==="hello|world", "DeepSeek fragments lost");
+  });
+  await test("DeepSeek cache-miss responses never masquerade as complete history", async () => {
+    const global = {ChatExport:{buildResult:()=>{throw Error("cache miss accepted")}}};
+    const fetch = async () => response({data:{biz_data:{cache_control:"MERGE",chat_messages:[]}}});
+    new Function("globalThis","location","fetch","AbortSignal",source["structured-history.js"])(
+      global,{hostname:"chat.deepseek.com",pathname:"/chat/s/12345678-1234-1234-1234-123456789012",origin:"https://chat.deepseek.com"},
+      fetch,{timeout:()=>({})});
+    check(await global.ChatExportStructuredHistory.collect()===null,"DeepSeek cache miss accepted");
+  });
   return results;
 }
 
