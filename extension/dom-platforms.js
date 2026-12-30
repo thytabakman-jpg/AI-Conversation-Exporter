@@ -59,8 +59,10 @@
 
   function nodesFor(selector) {
     const all = [...document.querySelectorAll(selector)];
+    // A message wrapper and its inner markdown can match the same selector.
+    // Keep the outermost matching wrapper so a single response is not exported twice.
     return all.filter((node, index) => !all.some((other, otherIndex) =>
-      index !== otherIndex && other.contains(node) && node.contains(other) === false));
+      index !== otherIndex && other.contains(node)));
   }
   function extractRows() {
     const entries = [];
@@ -154,6 +156,8 @@
     } else {
       capture();
     }
+    // A virtualized conversation can mount later messages before earlier ones.
+    // DOM scrolling alone cannot establish server order; do not imply certainty.
     const ordered = [...messages.values()];
     ordered.forEach((message, i) => { message.index = i + 1; });
     const warnings = [
@@ -161,6 +165,7 @@
       "The page may omit unloaded, collapsed, or rich interactive content; review the transcript before relying on it."
     ];
     if (!loadAll) warnings.push("Only messages rendered when export began were collected.");
+    else if (messages.size >= 600) warnings.push("The rendered-message scan may have reached its safety limit; completeness is unverified.");
     return buildResult(ordered, ordered.length, ordered.length, warnings, "dom");
   }
 
