@@ -24,3 +24,5 @@ Exports are initiated by the user. The extension does not upload transcript data
 ## Qualification
 
 Run `node tests/export.test.js` from the repository root. This is synthetic testing, not live browser verification. The Chrome unpacked-extension install and real exports need browser-level checks before declaring a release fully qualified.
+
+Version 1.17.0 adds a self-contained JSON archive bundle, dated filenames, local export preferences and recent-export metadata. It is a development build until live-browser qualification is completed.
