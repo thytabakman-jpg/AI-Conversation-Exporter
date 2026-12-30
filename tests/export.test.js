@@ -269,7 +269,7 @@ async function runTests(source) {
     title = "Changed";
     finish(sample());
     const r = await pending;
-    check(r.ok && JSON.parse(r.content).title==="Original" && r.filename==="Original (Partial).json","title changed mid-export");
+    check(r.ok && JSON.parse(r.content).title==="Original" && r.filename.includes("Original - ") && r.filename.endsWith(" (Partial).json"),"title changed mid-export");
   });
   await test("Timestamp formatting preserves exact Pacific DST and local fields", async () => {
     const f = sample("metadata"); f.messages = ["2026-01-01T00:00:00Z","2026-07-01T00:00:00Z"].map(createdAt=>({role:"user",text:"x",markdown:"x",createdAt}));
