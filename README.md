@@ -27,6 +27,20 @@ conversation-data adapters. Gemini, Grok, Perplexity, and DeepSeek use local DOM
 extraction with explicit completeness warnings; their export is limited to
 content rendered by the signed-in page.
 
+## Quick orientation
+
+**Goal:** capture the current conversation locally, export it in a usable format, and distinguish confirmed messages from missing or unverified content.
+
+| If you want to… | Start here | Verify by… |
+| --- | --- | --- |
+| Install and export | [Install](#install) and [Use](#use) | Check the downloaded file and warnings |
+| Understand supported content | [What is exported](#what-is-exported) and [Limitations](#limitations) | Compare selected messages with the open conversation |
+| Investigate a failure | [Troubleshooting](#troubleshooting) | Reproduce the case and inspect diagnostics |
+| Change implementation | [Knowledge Web](Knowledge%20Web.md) | Inspect owning source and run `node tests/export.test.js` |
+| Understand past decisions | [Running Notes](RUNNING_NOTES.md) | Reconcile dated observations with current source |
+
+**Important distinction:** a successful download is not proof that every server-side message was captured. Read completeness warnings before relying on an archive.
+
 ## Install
 
 1. Open `chrome://extensions` in Chrome.
