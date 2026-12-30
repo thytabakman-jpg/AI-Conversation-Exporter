@@ -1,3 +1,6 @@
+// AI navigation: ChatGPT-specific capture adapter. Inspect selectors and
+// selected-branch metadata handling before DOM virtualization recovery;
+// verify export completeness and warning paths in tests/export.test.js.
 (() => {
   "use strict";
 
