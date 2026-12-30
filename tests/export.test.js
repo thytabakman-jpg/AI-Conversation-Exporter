@@ -405,7 +405,7 @@ async function runTests(source) {
     const controls=new Map();
     const element=id=>{if(!controls.has(id)) controls.set(id,{disabled: ["#download","#copy","#console"].includes(id),style:{},addEventListener(){}});return controls.get(id);};
     let release;const tabs={query:()=>new Promise(resolve=>{release=resolve;}),sendMessage:async()=>({turns:2,loaded:2,site:"ChatGPT"})};
-    const chrome={tabs,runtime:{onMessage:{addListener(){}},sendMessage:async()=>({ok:true})}};
+    const chrome={tabs,storage:{local:{get:async()=>({}),set:async()=>{},remove:async()=>{}}},runtime:{onMessage:{addListener(){}},sendMessage:async()=>({ok:true})}};
     class EmptyParams {has(){return false;}}
     new Function("document","location","chrome","URLSearchParams",source["popup.js"])({querySelector:element},{search:""},chrome,EmptyParams);
     check(["#download","#copy","#console"].every(id=>element(id).disabled),"controls available before inspection");
