@@ -402,6 +402,16 @@
     const warnings = resultWarnings(result);
     const status = result.missing ? "partial" : warnings.length ? "unverified" : "selected-path-checked";
     const warningText = warnings.map((warning) => `Warning: ${warning}`).join("\n");
+    if (format === "bundle") {
+      const receipt = { title, url: conversationKey(), exportedAt, platform: adapter.name,
+        captured: result.messages.length, discovered: result.total, missing: result.missing,
+        source: result.source || "unknown", verification: status, warnings,
+        timestamped: result.messages.filter(m => m.createdAt).length,
+        attachmentLabels: result.messages.reduce((n,m) => n + (m.attachments?.length || 0), 0) };
+      return JSON.stringify({ schema: "ai-conversation-archive-v1", receipt,
+        markdown: render(adapter, result, "markdown", title),
+        structured: JSON.parse(render(adapter, result, "json", title)) }, null, 2);
+    }
     if (format === "json") {
       return JSON.stringify({
         title,
@@ -447,7 +457,7 @@
         return false;
       }
       if (request?.type !== "chat-export-run") return false;
-      if (!["markdown", "json", "text", "transfer"].includes(request.format) ||
+      if (!["markdown", "json", "text", "transfer", "bundle"].includes(request.format) ||
           (request.action !== undefined && !["download", "copy", "console"].includes(request.action))) {
         sendResponse({ ok: false, error: "Unsupported export format or action." });
         return false;
@@ -482,8 +492,8 @@
             console.log(content);
             console.groupEnd();
           }
-          const extensions = { markdown: "md", json: "json", text: "txt", transfer: "md" };
-          const mimes = { markdown: "text/markdown;charset=utf-8", json: "application/json;charset=utf-8", text: "text/plain;charset=utf-8", transfer: "text/markdown;charset=utf-8" };
+          const extensions = { markdown: "md", json: "json", text: "txt", transfer: "md", bundle: "json" };
+          const mimes = { markdown: "text/markdown;charset=utf-8", json: "application/json;charset=utf-8", text: "text/plain;charset=utf-8", transfer: "text/markdown;charset=utf-8", bundle: "application/json;charset=utf-8" };
           sendResponse({
             ok: true,
             content,
@@ -494,7 +504,8 @@
             timestamps: result.timestamps || 0,
             source: result.source || "unknown",
             characters: content.length,
-            filename: `${safeFilename(title)}${result.missing ? " (Partial)" : ""}${request.format === "transfer" ? " Transfer" : ""}.${extensions[request.format] || "txt"}`,
+            filename: `${safeFilename(adapter.name)} - ${safeFilename(title)} - ${new Date().toISOString().slice(0,10)}${result.missing ? " (Partial)" : ""}${request.format === "transfer" ? " Transfer" : request.format === "bundle" ? " Archive" : ""}.${extensions[request.format] || "txt"}`,
+            receipt: { title, platform: adapter.name, captured: result.messages.length, discovered: result.total, missing: result.missing, source: result.source || "unknown", warnings: resultWarnings(result), timestamped: result.timestamps || 0 },
             mime: mimes[request.format] || mimes.text
           });
         } catch (error) {
