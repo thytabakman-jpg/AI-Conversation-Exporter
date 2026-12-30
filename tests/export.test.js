@@ -653,6 +653,19 @@ async function runTests(source) {
       fetch,{timeout:()=>({})});
     check(await global.ChatExportStructuredHistory.collect()===null,"DeepSeek cache miss accepted");
   });
+  await test("Structured text arrays retain exact message order and newlines", async () => {
+    const global = {ChatExport:{buildResult:(messages)=>({messages})}};
+    const fetch = async () => response({data:{biz_data:{chat_messages:[
+      {id:"msg-00000001",role:"user",content:["first","second"]},
+      {id:"msg-00000002",role:"assistant",content:[{text:"third"},{text:"fourth"}]}
+    ]}}});
+    new Function("globalThis","location","fetch","AbortSignal",source["structured-history.js"])(
+      global,{hostname:"chat.deepseek.com",pathname:"/chat/s/12345678-1234-1234-1234-123456789012",origin:"https://chat.deepseek.com"},
+      fetch,{timeout:()=>({})});
+    const result=await global.ChatExportStructuredHistory.collect();
+    check(result?.messages?.[0]?.text==="first\\nsecond" &&
+      result.messages[1].text==="third\\nfourth", "structured array text missing");
+  });
   return results;
 }
 
