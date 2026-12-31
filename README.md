@@ -214,6 +214,8 @@ Explicitly started Google Meet captures checkpoint to extension-local storage ro
 
 For installation instructions see [INSTALL.md](INSTALL.md).
 
+**Directory scope:** The synchronized directory below is a deliberately limited public-facing index, not a complete inventory of repositories or proof of access. For cross-project ownership and task routing, consult the [portfolio routing map](https://github.com/thytabakman-jpg/Research-System/blob/main/portfolio-operations/README.md#repository-routing) and verify access to each destination. Do not add private repository names, paths or metadata to this public README. The managed directory block is maintained by its registry; edit the registry, not the generated entries.
+
 <!-- REPOSITORY-DIRECTORY:START -->
 ## Repository directory
 
