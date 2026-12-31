@@ -4,6 +4,10 @@
 
 Start with [README.md](README.md) and [Knowledge Web.md](Knowledge%20Web.md). Use the Knowledge Web to find the smallest relevant authoritative file, then inspect its actual source, linked owners and verification evidence. Do not treat this onboarding file as a substitute for specifications or earlier conversation history.
 
+## Contextual navigation rule
+
+Link each actionable reference to an existing source file, procedure, test, owner, or evidence register directly where it appears. Prefer the exact canonical file or section anchor, even if a link repeats. Keep governing rules in their existing owner files rather than copying them here. Verify local links and preserve repository-specific authority, privacy, and execution restrictions.
+
 ## Agent workflow
 
 1. Identify the user's requested behaviour and the specific platform or output format.
