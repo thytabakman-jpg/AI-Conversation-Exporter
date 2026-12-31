@@ -93,7 +93,7 @@ prove that the complete server-side history was captured. Review warnings.
 ## Standalone fallback
 
 If you do not want to install the extension, open DevTools on the conversation,
-open the Console, paste the complete contents of `standalone-console.js`, and
+open the Console, paste the complete contents of [standalone-console.js](standalone-console.js), and
 press Enter. It downloads a simpler Markdown transcript. The extension provides
 better Markdown preservation and diagnostics.
 
@@ -149,7 +149,7 @@ to invalidate the session before continuing.
 - **Incomplete text output:** Reload the extension in `chrome://extensions`,
   refresh the ChatGPT tab, and run the export with **Load every virtualized
   message** checked. Inspect the reported export source and warnings.
-- **Selector changes:** See `RUNNING_NOTES.md` for the selector strategy.
+- **Selector changes:** See [RUNNING_NOTES.md](RUNNING_NOTES.md) for the selector strategy.
 
 Chrome extension structure follows the official Manifest V3 content-script and
 downloads API documentation:
