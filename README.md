@@ -213,3 +213,21 @@ Explicitly started Google Meet captures checkpoint to extension-local storage ro
 - The four experimental structured adapters still require authenticated live-browser qualification. Synthetic tests are not a release certification.
 
 For installation instructions see [INSTALL.md](INSTALL.md).
+
+<!-- REPOSITORY-DIRECTORY:START -->
+## Repository directory
+
+This directory is synchronized from a private registry. Follow each repository's own instructions for authoritative sources and release procedures.
+
+| Repository | Purpose |
+|---|---|
+| [`AI-Conversation-Exporter`](https://github.com/thytabakman-jpg/AI-Conversation-Exporter) | Conversation export utilities |
+| [`Local-File-Renamer`](https://github.com/thytabakman-jpg/Local-File-Renamer) | Local file renaming |
+| [`PaperForge`](https://github.com/thytabakman-jpg/PaperForge) | Document tooling |
+| [`Personal-Tools`](https://github.com/thytabakman-jpg/Personal-Tools) | Drawing Library and personal tools |
+| [`Take-2`](https://github.com/thytabakman-jpg/Take-2) | Earlier Take generation |
+| [`Take-3`](https://github.com/thytabakman-jpg/Take-3) | Earlier Take generation |
+| [`Take-4`](https://github.com/thytabakman-jpg/Take-4) | Earlier Take generation |
+| [`Take-5`](https://github.com/thytabakman-jpg/Take-5) | Working ICC controller |
+
+<!-- REPOSITORY-DIRECTORY:END -->
